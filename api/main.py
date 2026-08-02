@@ -3,12 +3,28 @@ FastAPI application entrypoint.
 All configuration comes from api/core/config.py — no hardcoded values here.
 """
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.core.config import settings
+from api.core.database import init_db
 from api.webhook_handler import router as webhook_router
 from api.frontend_handler import router as frontend_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Startup / shutdown hook.
+    - Creates DB tables if they don't exist (dev convenience).
+    - In production Alembic handles migrations; init_db() is a no-op if
+      tables already exist.
+    """
+    await init_db()
+    yield
+    # Shutdown: nothing to close — SQLAlchemy manages the connection pool.
 
 
 def create_app() -> FastAPI:
@@ -17,6 +33,7 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         docs_url="/docs",
         redoc_url="/redoc",
+        lifespan=lifespan,
     )
 
     # CORS: explicit origin allowlist — never "*" with credentials

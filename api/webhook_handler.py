@@ -1,102 +1,202 @@
 """
 Webhook Handler — Async Inbound Signal Receiver
-Receives events from CRM / product analytics and triggers the RevOps pipeline.
+
+Receives events from CRM / product analytics and persists them to the database.
+Each event runs through: NER anonymization → NLI intent classification → DB write.
+
+The CrewAI orchestrator is called here in the background task (Phase 3).
+For now, we persist the event record and mark it completed.
 """
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
-import asyncio
+
+from api.core.database import get_db
+from api.core.models import Event
 
 router = APIRouter()
 
+
+# ── Request schema ────────────────────────────────────────────────────────────
+
 class WebhookEvent(BaseModel):
-    event_type: str           # e.g., "feature_usage_dropped", "champion_inactive"
+    event_type: str           # e.g. "feature_usage_dropped", "champion_inactive"
     account_id: int
     account_name: str
     cmrr: Optional[float] = 0
     days_since_login: Optional[int] = 0
     signal_value: Optional[float] = None
-    raw_email_text: Optional[str] = None  # For NER + NLI processing
-
-# In-memory event log for the System Logs UI
-event_log: list[dict] = []
+    raw_email_text: Optional[str] = None  # Triggers NER + NLI if present
 
 
-async def _process_event(event: WebhookEvent):
+# ── Background processing ─────────────────────────────────────────────────────
+
+async def _process_event(event_payload: WebhookEvent, event_id: int) -> None:
     """
-    Background task: run NER anonymization + NLI intent classification,
-    then trigger the CrewAI pipeline.
+    Background task: NER anonymization → NLI intent classification → DB update.
+
+    Uses a fresh DB session (not the request session, which is already closed).
     """
+    from api.core.database import AsyncSessionLocal
     from models.ner_extractor import anonymize, get_status as ner_status
     from models.sentiment_nli import classify_intent, map_to_signal
 
-    entry = {
-        "event_type": event.event_type,
-        "account": event.account_name,
-        "status": "processing"
-    }
-    event_log.append(entry)
+    async with AsyncSessionLocal() as session:
+        # Fetch the event we just created
+        result = await session.execute(select(Event).where(Event.id == event_id))
+        event_record = result.scalar_one_or_none()
+        if not event_record:
+            return
 
-    # Step 1 — PII Anonymization (runs locally, nothing leaves network)
-    if event.raw_email_text:
-        clean_text, entities = anonymize(event.raw_email_text)
-        entry["entities_masked"] = len(entities)
-        entry["ner_backend"] = ner_status()["backend"]
+        event_record.status = "processing"
+        await session.commit()
 
-        # Step 2 — Zero-shot NLI intent classification
-        classification = classify_intent(clean_text)
-        signal = map_to_signal(classification["dominant_signal"])
-        entry["detected_signal"] = signal
-        entry["nli_backend"] = classification["backend"]
-    else:
-        # Map event_type directly to signal taxonomy
-        signal_map = {
-            "feature_usage_dropped": "usage_drop",
-            "champion_inactive":     "champion",
-            "competitor_mention":    "competitor",
-            "payment_overdue":       "payment",
-        }
-        signal = signal_map.get(event.event_type, "usage_drop")
+        signal: str
+        if event_payload.raw_email_text:
+            # Step 1 — PII anonymization (runs locally, nothing leaves network)
+            clean_text, entities = anonymize(event_payload.raw_email_text)
+            event_record.entities_masked = len(entities)
+            event_record.ner_backend = ner_status()["backend"]
 
-    entry["signal"] = signal
-    entry["status"] = "pipeline_triggered"
+            # Step 2 — Zero-shot NLI intent classification on anonymized text
+            classification = classify_intent(clean_text)
+            signal = map_to_signal(classification["dominant_signal"])
+            event_record.nli_backend = classification["backend"]
+        else:
+            # Map event_type directly to internal signal taxonomy
+            _signal_map = {
+                "feature_usage_dropped": "usage_drop",
+                "champion_inactive":     "champion",
+                "competitor_mention":    "competitor",
+                "payment_overdue":       "payment",
+            }
+            signal = _signal_map.get(event_payload.event_type, "usage_drop")
 
-    # Step 3 — Trigger CrewAI pipeline (fire-and-forget for demo)
-    await asyncio.sleep(0.5)  # Simulate async dispatch latency
-    entry["status"] = "completed"
+        event_record.signal = signal
+        event_record.status = "completed"
+        await session.commit()
+
+        # Phase 3: trigger CrewAI orchestrator here after draft generation is wired.
 
 
-@router.post("/webhook/event")
-async def receive_event(event: WebhookEvent, background_tasks: BackgroundTasks):
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+
+@router.post("/event")
+async def receive_event(
+    event: WebhookEvent,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
     """
-    Generic event receiver. Triggers the full NER → NLI → CrewAI pipeline.
+    Generic event receiver.
+    Persists the event immediately (status=received), then kicks off
+    NER → NLI processing in a background task.
     """
-    background_tasks.add_task(_process_event, event)
+    import json
+
+    new_event = Event(
+        event_type=event.event_type,
+        signal=None,           # filled in by background task after NLI
+        status="received",
+        raw_payload=json.dumps({
+            "account_id": event.account_id,
+            "account_name": event.account_name,
+            "cmrr": event.cmrr,
+            "days_since_login": event.days_since_login,
+            # Note: raw_email_text is intentionally omitted from the payload log
+            # to avoid storing raw PII. The anonymized version is processed in-memory.
+        }),
+    )
+    db.add(new_event)
+    await db.flush()          # Get the auto-generated ID before committing
+    event_id = new_event.id
+    await db.commit()
+
+    background_tasks.add_task(_process_event, event, event_id)
+
     return {
         "status": "accepted",
-        "message": f"Event '{event.event_type}' for account '{event.account_name}' queued for processing.",
-        "pipeline": "NER → NLI → Orchestrator → HITL"
+        "event_id": event_id,
+        "message": f"Event '{event.event_type}' for '{event.account_name}' queued.",
+        "pipeline": "NER → NLI → Orchestrator → HITL",
     }
 
 
-@router.post("/webhook/champion_inactive")
-async def champion_inactive(account_id: int, account_name: str, background_tasks: BackgroundTasks):
-    """Champion departure signal — triggers Champion Leaves recovery framework."""
-    evt = WebhookEvent(event_type="champion_inactive", account_id=account_id, account_name=account_name)
-    background_tasks.add_task(_process_event, evt)
-    return {"status": "accepted", "signal": "champion", "framework": "Continuity Bridge"}
+@router.post("/champion_inactive")
+async def champion_inactive(
+    account_id: int,
+    account_name: str,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
+    """Champion departure shortcut — triggers Champion Leaves recovery framework."""
+    evt = WebhookEvent(
+        event_type="champion_inactive",
+        account_id=account_id,
+        account_name=account_name,
+    )
+    new_event = Event(event_type="champion_inactive", signal="champion", status="received")
+    db.add(new_event)
+    await db.flush()
+    event_id = new_event.id
+    await db.commit()
+
+    background_tasks.add_task(_process_event, evt, event_id)
+    return {"status": "accepted", "event_id": event_id, "signal": "champion"}
 
 
-@router.post("/webhook/usage_dropped")
-async def usage_dropped(account_id: int, account_name: str, background_tasks: BackgroundTasks):
-    """Usage drop signal — triggers Abandoned Cart (Empathy Labeling) framework."""
-    evt = WebhookEvent(event_type="feature_usage_dropped", account_id=account_id, account_name=account_name)
-    background_tasks.add_task(_process_event, evt)
-    return {"status": "accepted", "signal": "usage_drop", "framework": "Empathy Labeling"}
+@router.post("/usage_dropped")
+async def usage_dropped(
+    account_id: int,
+    account_name: str,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
+    """Usage drop shortcut — triggers Empathy Labeling recovery framework."""
+    evt = WebhookEvent(
+        event_type="feature_usage_dropped",
+        account_id=account_id,
+        account_name=account_name,
+    )
+    new_event = Event(event_type="feature_usage_dropped", signal="usage_drop", status="received")
+    db.add(new_event)
+    await db.flush()
+    event_id = new_event.id
+    await db.commit()
+
+    background_tasks.add_task(_process_event, evt, event_id)
+    return {"status": "accepted", "event_id": event_id, "signal": "usage_drop"}
 
 
-@router.get("/webhook/events")
-async def get_event_log():
-    """Returns the live event processing log for System Logs UI."""
-    return {"events": event_log[-50:]}  # Last 50 events
+@router.get("/events")
+async def get_event_log(
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Returns the last N events from the database (default 50).
+    This replaces the old in-memory list — events now survive server restarts.
+    """
+    result = await db.execute(
+        select(Event).order_by(Event.received_at.desc()).limit(limit)
+    )
+    events = result.scalars().all()
+
+    return {
+        "events": [
+            {
+                "id": e.id,
+                "event_type": e.event_type,
+                "signal": e.signal,
+                "status": e.status,
+                "entities_masked": e.entities_masked,
+                "ner_backend": e.ner_backend,
+                "nli_backend": e.nli_backend,
+                "received_at": e.received_at.isoformat() if e.received_at else None,
+            }
+            for e in events
+        ]
+    }
