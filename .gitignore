@@ -1,0 +1,63 @@
+# ── Secrets ────────────────────────────────────────────────────────────────
+.env
+*.env
+!.env.example
+
+# ── Python ─────────────────────────────────────────────────────────────────
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.so
+pip-log.txt
+pip-delete-this-directory.txt
+
+# ── Generated data — keep scripts, not outputs ─────────────────────────────
+data/mock_datasets/telemetry.csv
+data/mock_datasets/*.csv
+!data/mock_datasets/fixture_small.csv   # small test fixture is OK to commit
+
+# ── ML model artifacts ──────────────────────────────────────────────────────
+*.pkl
+*.joblib
+*.h5
+*.pt
+*.onnx
+models/saved/
+
+# ── Node / Frontend ─────────────────────────────────────────────────────────
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# ── Testing & Coverage ───────────────────────────────────────────────────────
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+*.lcov
+
+# ── IDE ──────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ── macOS ─────────────────────────────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+*.log
+logs/

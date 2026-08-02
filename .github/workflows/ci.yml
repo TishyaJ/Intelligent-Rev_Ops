@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Python: lint, type-check, test ─────────────────────────────────────────
+  python:
+    name: Python checks
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: revops
+          POSTGRES_PASSWORD: revops
+          POSTGRES_DB: revops
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U revops"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      # Minimal env for tests — no real secrets needed
+      DATABASE_URL: postgresql+asyncpg://revops:revops@localhost:5432/revops
+      GROQ_API_KEY: test-key-not-real
+      ALLOWED_ORIGINS: http://localhost:5173
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Type check with mypy
+        run: mypy api/ agents/ models/
+        continue-on-error: true    # Start loose; remove this once types are cleaned up
+
+      - name: Run tests
+        run: pytest tests/ -v --tb=short
+
+  # ── Frontend: lint ──────────────────────────────────────────────────────────
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Lint
+        run: npm run lint
+        working-directory: frontend
