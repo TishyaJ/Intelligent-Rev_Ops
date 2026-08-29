@@ -3,7 +3,6 @@ Tests for the NLI intent classifier and signal mapper.
 Run with keyword fallback (no HuggingFace model needed in CI).
 """
 
-import pytest
 from models.sentiment_nli import classify_intent, map_to_signal
 
 

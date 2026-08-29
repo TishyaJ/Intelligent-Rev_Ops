@@ -4,8 +4,9 @@ Loaded once at startup from environment variables (or .env file).
 Import `settings` anywhere; never use os.getenv() directly in business logic.
 """
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):

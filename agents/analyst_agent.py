@@ -7,8 +7,8 @@ scikit-learn class that can be used independently of the agent.
 Model configuration comes from settings — never hardcoded.
 """
 
-from crewai import Agent
 import pandas as pd
+from crewai import Agent
 
 from api.core.config import settings
 

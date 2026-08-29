@@ -6,7 +6,6 @@ import base64
 import hashlib
 import hmac
 import time
-import pytest
 
 from api.services.hubspot_service import parse_hubspot_payload, verify_hubspot_signature
 

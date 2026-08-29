@@ -11,8 +11,8 @@ Or seed to a different host:
 
 import json
 import sys
-import urllib.request
 import urllib.error
+import urllib.request
 
 BACKEND_URL = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://localhost:8000"
 

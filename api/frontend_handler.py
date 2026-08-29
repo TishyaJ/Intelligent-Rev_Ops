@@ -10,11 +10,11 @@ Design notes:
 - Every generated draft is saved to the drafts table.
 """
 
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
 
 from api.core.database import get_db
 from api.core.enums import Signal
@@ -47,7 +47,7 @@ class AccountImport(BaseModel):
     support_ticket_velocity: float = Field(default=0.0, ge=0)
     adoption_score: int = Field(default=50, ge=0, le=100)
     cmrr_trend: int = 0
-    domain: Optional[str] = None
+    domain: str | None = None
 
 
 @router.post("/accounts/import")
@@ -147,15 +147,15 @@ async def generate_draft(req: GenerateRequest, db: AsyncSession = Depends(get_db
 # ── HITL (Human-in-the-Loop) Decision endpoints ───────────────────────────────
 
 class HitlActionRequest(BaseModel):
-    feedback: Optional[str] = None
-    reviewer: Optional[str] = "Account Executive"
+    feedback: str | None = None
+    reviewer: str | None = "Account Executive"
 
 
 class HitlReviseRequest(BaseModel):
-    subject: Optional[str] = None
+    subject: str | None = None
     body: str
-    feedback: Optional[str] = None
-    reviewer: Optional[str] = "Account Executive"
+    feedback: str | None = None
+    reviewer: str | None = "Account Executive"
 
 
 class DeliverDraftRequest(BaseModel):
@@ -173,7 +173,7 @@ def _assert_reviewable(draft: Draft) -> None:
         )
 
 
-def _add_decision(db: AsyncSession, draft_id: int, decision: str, feedback: Optional[str], reviewer: Optional[str]) -> None:
+def _add_decision(db: AsyncSession, draft_id: int, decision: str, feedback: str | None, reviewer: str | None) -> None:
     """Append a review event; never overwrite prior human feedback."""
     db.add(HitlDecision(
         draft_id=draft_id,

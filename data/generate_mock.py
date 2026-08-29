@@ -1,7 +1,8 @@
-import pandas as pd
-import numpy as np
 import os
-from datetime import datetime
+
+import numpy as np
+import pandas as pd
+
 
 def generate_synthetic_telemetry(num_samples=1000, churn_rate=0.10):
     np.random.seed(42)

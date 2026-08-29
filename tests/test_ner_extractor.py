@@ -3,7 +3,6 @@ Tests for the NER (PII anonymization) module.
 These run without any LLM API keys or database — pure local logic.
 """
 
-import pytest
 from models.ner_extractor import anonymize, get_status
 
 

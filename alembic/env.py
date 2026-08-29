@@ -15,11 +15,11 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+from api.core.config import settings
 
 # ── Import models so Alembic autogenerate can see all tables ─────────────────
 # If you add a new model file, import it here.
 from api.core.models import Base  # noqa: F401  — side-effect import
-from api.core.config import settings
 
 # ── Alembic config ───────────────────────────────────────────────────────────
 config = context.config

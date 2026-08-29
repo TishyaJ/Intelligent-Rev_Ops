@@ -14,7 +14,6 @@ Timestamps default to the database server clock (no timezone issues in SQLite te
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
 
 from sqlalchemy import (
     DateTime,
@@ -38,17 +37,17 @@ class Account(Base):
     __tablename__ = "accounts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    hubspot_company_id: Mapped[Optional[str]] = mapped_column(
+    hubspot_company_id: Mapped[str | None] = mapped_column(
         String(100), nullable=True, unique=True, index=True
     )
     source: Mapped[str] = mapped_column(String(30), nullable=False, default="manual")
-    domain: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     tier: Mapped[str] = mapped_column(String(50), nullable=False, default="Mid-Market")
     cmrr: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     risk_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.5)
     signal: Mapped[str] = mapped_column(String(50), nullable=False, default="usage_drop")
-    tone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    tone: Mapped[str | None] = mapped_column(String(50), nullable=True)
     days_since_login: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     support_ticket_velocity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     adoption_score: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
@@ -75,26 +74,26 @@ class Event(Base):
     __tablename__ = "events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    account_id: Mapped[Optional[int]] = mapped_column(
+    account_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("accounts.id"), nullable=True
     )
     # e.g. "feature_usage_dropped", "champion_inactive", "competitor_mention"
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
     # Mapped signal from the NLI classifier: "usage_drop" | "champion" | "competitor" | "payment"
-    signal: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    signal: Mapped[str | None] = mapped_column(String(50), nullable=True)
     # Processing status: "received" → "processing" → "completed" | "failed"
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="received")
     # How many PII entities were masked (0 if no raw_email_text)
     entities_masked: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # Which NER backend ran: "spaCy en_core_web_sm" | "regex fallback"
-    ner_backend: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    ner_backend: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # Which NLI backend ran: "huggingface" | "keyword_heuristic"
-    nli_backend: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    nli_backend: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # Raw payload stored for debugging (never contains unmasked PII after processing)
-    raw_payload: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    raw_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
-    account: Mapped[Optional[Account]] = relationship("Account", back_populates="events")
+    account: Mapped[Account | None] = relationship("Account", back_populates="events")
     drafts: Mapped[list[Draft]] = relationship("Draft", back_populates="event")
 
     def __repr__(self) -> str:
@@ -132,7 +131,7 @@ class Draft(Base):
     decisions: Mapped[list[HitlDecision]] = relationship(
         "HitlDecision", back_populates="draft", order_by="HitlDecision.decided_at"
     )
-    outbound_message: Mapped[Optional[OutboundMessage]] = relationship(
+    outbound_message: Mapped[OutboundMessage | None] = relationship(
         "OutboundMessage", back_populates="draft", uselist=False
     )
 
@@ -155,9 +154,9 @@ class HitlDecision(Base):
     # "approved" | "rejected" | "revised"
     decision: Mapped[str] = mapped_column(String(50), nullable=False)
     # Free-text AE feedback — the raw signal for future fine-tuning
-    feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
     # AE identifier (email or user ID from auth — stub for now)
-    reviewer: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    reviewer: Mapped[str | None] = mapped_column(String(200), nullable=True)
     decided_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     draft: Mapped[Draft] = relationship("Draft", back_populates="decisions")
@@ -177,9 +176,9 @@ class OutboundMessage(Base):
     )
     provider: Mapped[str] = mapped_column(String(50), nullable=False, default="resend")
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending")
-    provider_message_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    provider_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     draft: Mapped[Draft] = relationship("Draft", back_populates="outbound_message")

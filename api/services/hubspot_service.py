@@ -13,7 +13,7 @@ import hashlib
 import hmac
 import logging
 import time
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ def verify_hubspot_signature(
     url: str = "",
     method: str = "POST",
     signature_version: str = "v1",
-    now: Optional[float] = None,
+    now: float | None = None,
 ) -> bool:
     """
     Verify incoming HubSpot webhook signature using HMAC-SHA256.

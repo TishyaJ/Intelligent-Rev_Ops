@@ -11,8 +11,7 @@ The tests verify:
 """
 
 import os
-import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 # Ensure no real API key is used during tests
 os.environ.setdefault("GROQ_API_KEY", "test-key-not-real")
@@ -21,8 +20,8 @@ os.environ.setdefault("GROQ_API_KEY", "test-key-not-real")
 class TestPromptLoading:
     def test_all_signal_prompt_files_exist(self):
         """Every Signal enum value must have a corresponding .md file."""
-        from api.services.llm_service import _SIGNAL_TO_PROMPT_FILE, _PROMPTS_DIR
         from api.core.enums import Signal
+        from api.services.llm_service import _PROMPTS_DIR, _SIGNAL_TO_PROMPT_FILE
 
         for signal in Signal:
             prompt_file = _SIGNAL_TO_PROMPT_FILE.get(signal)
@@ -32,7 +31,7 @@ class TestPromptLoading:
 
     def test_prompt_contains_variable_placeholders(self):
         """All prompt templates must contain the three standard variables."""
-        from api.services.llm_service import _SIGNAL_TO_PROMPT_FILE, _PROMPTS_DIR
+        from api.services.llm_service import _PROMPTS_DIR, _SIGNAL_TO_PROMPT_FILE
 
         for filename in _SIGNAL_TO_PROMPT_FILE.values():
             content = (_PROMPTS_DIR / filename).read_text()
@@ -42,8 +41,8 @@ class TestPromptLoading:
 
     def test_variables_are_injected(self):
         """After loading, no {{placeholder}} should remain in the prompt."""
-        from api.services.llm_service import _load_prompt
         from api.core.enums import Signal
+        from api.services.llm_service import _load_prompt
 
         prompt = _load_prompt(Signal.USAGE_DROP, "TestCorp", 0.82, 14)
         assert "TestCorp" in prompt
@@ -60,7 +59,6 @@ class TestFallbackPath:
         """
         with patch.dict(os.environ, {"GROQ_API_KEY": "your_groq_api_key_here"}):
             # Re-import settings to pick up the patched env
-            import importlib
             import api.core.config as cfg_module
             cfg_module.get_settings.cache_clear()
             cfg_module.settings = cfg_module.get_settings()
@@ -106,8 +104,8 @@ class TestResponseParsing:
 
 class TestSignalToFramework:
     def test_all_signals_have_framework(self):
-        from api.services.llm_service import _SIGNAL_TO_FRAMEWORK
         from api.core.enums import Signal
+        from api.services.llm_service import _SIGNAL_TO_FRAMEWORK
 
         for signal in Signal:
             assert signal in _SIGNAL_TO_FRAMEWORK, f"No framework for {signal}"

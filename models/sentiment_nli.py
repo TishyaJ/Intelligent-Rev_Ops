@@ -62,7 +62,7 @@ def classify_intent(text: str, threshold: float = 0.3) -> dict:
     if classifier:
         try:
             result = classifier(text, CANDIDATE_LABELS, multi_label=False)
-            scores = dict(zip(result["labels"], result["scores"]))
+            scores = dict(zip(result["labels"], result["scores"], strict=False))
             dominant = result["labels"][0] if result["scores"][0] >= threshold else "general inquiry"
             return {"dominant_signal": dominant, "scores": scores, "backend": "huggingface"}
         except Exception:

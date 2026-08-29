@@ -8,8 +8,8 @@ Key design:
 """
 
 import os
+
 import pytest
-from sqlalchemy.pool import StaticPool
 
 # ── macOS C-extension fork safety & thread safety ─────────────────────────────
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
@@ -19,9 +19,9 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["GROQ_API_KEY"] = "test-key-not-real"
 os.environ["ALLOWED_ORIGINS"] = "http://localhost:5173"
 
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession  # noqa: E402
+from api.core.database import AsyncSessionLocal
+from api.core.database import engine as app_engine  # noqa: E402
 from api.core.models import Account, Base  # noqa: E402
-from api.core.database import get_db, engine as app_engine, AsyncSessionLocal  # noqa: E402
 from api.main import app  # noqa: E402
 
 
@@ -55,7 +55,7 @@ async def db_session():
 @pytest.fixture()
 async def async_client():
     """Native async HTTP client for testing async FastAPI routes without thread blocking."""
-    from httpx import AsyncClient, ASGITransport
+    from httpx import ASGITransport, AsyncClient
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

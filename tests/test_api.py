@@ -3,7 +3,6 @@ Tests for FastAPI endpoints — uses SQLite in-memory (no Postgres needed).
 All tests use the `async_client` fixture from conftest.py.
 """
 
-import pytest
 from sqlalchemy import func, select
 
 from api.core.models import Event, HitlDecision

@@ -14,9 +14,9 @@ Adding a new LLM provider: set DRAFT_MODEL_FALLBACK in .env and add its API
 key. LiteLLM handles the rest — no code changes needed.
 """
 
-import time
-import re
 import logging
+import re
+import time
 from pathlib import Path
 
 from api.core.config import settings
@@ -140,8 +140,9 @@ def generate_draft(
 
     if has_valid_key:
         try:
-            import litellm
             import os
+
+            import litellm
 
             # Set provider API keys from settings — LiteLLM reads env vars
             os.environ["GROQ_API_KEY"] = settings.groq_api_key

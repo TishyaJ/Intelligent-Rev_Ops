@@ -8,11 +8,11 @@ The CrewAI orchestrator is called here in the background task (Phase 3).
 For now, we persist the event record and mark it completed.
 """
 
+
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
 
 from api.core.config import settings
 from api.core.database import get_db
@@ -27,10 +27,10 @@ class WebhookEvent(BaseModel):
     event_type: str           # e.g. "feature_usage_dropped", "champion_inactive"
     account_id: int
     account_name: str
-    cmrr: Optional[float] = 0
-    days_since_login: Optional[int] = 0
-    signal_value: Optional[float] = None
-    raw_email_text: Optional[str] = None  # Triggers NER + NLI if present
+    cmrr: float | None = 0
+    days_since_login: int | None = 0
+    signal_value: float | None = None
+    raw_email_text: str | None = None  # Triggers NER + NLI if present
 
 
 def _safe_event_payload(event: WebhookEvent) -> str:
@@ -56,7 +56,8 @@ async def _process_event(event_payload: WebhookEvent, event_id: int) -> None:
     Uses a fresh DB session (not the request session, which is already closed).
     """
     from api.core.database import AsyncSessionLocal
-    from models.ner_extractor import anonymize, get_status as ner_status
+    from models.ner_extractor import anonymize
+    from models.ner_extractor import get_status as ner_status
     from models.sentiment_nli import classify_intent, map_to_signal
 
     async with AsyncSessionLocal() as session:
@@ -212,10 +213,10 @@ async def get_event_log(
 async def hubspot_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
-    x_hubspot_signature_v3: Optional[str] = Header(None, alias="X-HubSpot-Signature-v3"),
-    x_hubspot_signature: Optional[str] = Header(None, alias="X-HubSpot-Signature"),
-    x_hubspot_signature_version: Optional[str] = Header(None, alias="X-HubSpot-Signature-Version"),
-    x_hubspot_request_timestamp: Optional[str] = Header(None, alias="X-HubSpot-Request-Timestamp"),
+    x_hubspot_signature_v3: str | None = Header(None, alias="X-HubSpot-Signature-v3"),
+    x_hubspot_signature: str | None = Header(None, alias="X-HubSpot-Signature"),
+    x_hubspot_signature_version: str | None = Header(None, alias="X-HubSpot-Signature-Version"),
+    x_hubspot_request_timestamp: str | None = Header(None, alias="X-HubSpot-Request-Timestamp"),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -224,7 +225,8 @@ async def hubspot_webhook(
     persists the event, and triggers background processing.
     """
     import json
-    from api.services.hubspot_service import verify_hubspot_signature, parse_hubspot_payload
+
+    from api.services.hubspot_service import parse_hubspot_payload, verify_hubspot_signature
 
     body_bytes = await request.body()
     sig = x_hubspot_signature_v3 or x_hubspot_signature or ""

@@ -43,7 +43,7 @@ def anonymize(text: str) -> tuple[str, list[dict]]:
                 replacements.append((ent.start_char, ent.end_char, ent.text, tag))
                 entities.append({"text": ent.text, "label": ent.label_})
 
-        for start, end, original, tag in sorted(replacements, key=lambda x: -x[0]):
+        for start, end, _original, tag in sorted(replacements, key=lambda x: -x[0]):
             anonymized = anonymized[:start] + tag + anonymized[end:]
     else:
         # Regex-only fallback

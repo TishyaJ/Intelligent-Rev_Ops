@@ -65,11 +65,15 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]   # pycodestyle, pyflakes, isort, pyupgrade, bugbear
-ignore = ["E501"]                       # line length handled by formatter
+# FastAPI intentionally declares dependency injection through Depends(...) in
+# endpoint defaults. B008 treats that framework convention as a generic mutable
+# default, so it does not apply to these routes.
+ignore = ["E501", "B008"]              # line length handled by formatter
 
 [tool.mypy]
 python_version = "3.10"
 ignore_missing_imports = true
+explicit_package_bases = true
 strict = false                          # start loose; tighten incrementally
 
 [tool.pytest.ini_options]

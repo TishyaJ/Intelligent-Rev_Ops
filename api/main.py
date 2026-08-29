@@ -10,8 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.core.config import settings
 from api.core.database import init_db
-from api.webhook_handler import router as webhook_router
 from api.frontend_handler import router as frontend_router
+from api.webhook_handler import router as webhook_router
 
 
 @asynccontextmanager
