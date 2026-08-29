@@ -38,6 +38,18 @@ class Settings(BaseSettings):
     # ── HubSpot ───────────────────────────────────────────────────────────
     hubspot_client_secret: str = ""    # Used to verify webhook HMAC signatures
     hubspot_access_token: str = ""     # Used to call HubSpot API (read accounts)
+    hubspot_api_base_url: str = "https://api.hubapi.com"
+    hubspot_sync_limit: int = 100
+
+    # Safe default: no email leaves the application until changed deliberately.
+    email_delivery_mode: str = "disabled"  # disabled | test | live
+    resend_api_key: str = ""
+    email_from: str = ""
+    email_test_recipients: str = ""
+
+    @property
+    def email_test_recipients_list(self) -> list[str]:
+        return [email.strip().lower() for email in self.email_test_recipients.split(",") if email.strip()]
 
     # ── Agents ────────────────────────────────────────────────────────────
     # Max tokens for generated email draft

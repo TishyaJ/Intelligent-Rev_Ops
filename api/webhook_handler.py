@@ -8,12 +8,13 @@ The CrewAI orchestrator is called here in the background task (Phase 3).
 For now, we persist the event record and mark it completed.
 """
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 
+from api.core.config import settings
 from api.core.database import get_db
 from api.core.models import Event
 
@@ -30,6 +31,20 @@ class WebhookEvent(BaseModel):
     days_since_login: Optional[int] = 0
     signal_value: Optional[float] = None
     raw_email_text: Optional[str] = None  # Triggers NER + NLI if present
+
+
+def _safe_event_payload(event: WebhookEvent) -> str:
+    """Serialize diagnostic metadata without retaining customer message content."""
+    import json
+
+    return json.dumps({
+        "account_id": event.account_id,
+        "account_name": event.account_name,
+        "cmrr": event.cmrr,
+        "days_since_login": event.days_since_login,
+        "signal_value": event.signal_value,
+        "contains_email_text": bool(event.raw_email_text),
+    })
 
 
 # ── Background processing ─────────────────────────────────────────────────────
@@ -95,20 +110,11 @@ async def receive_event(
     Persists the event immediately (status=received), then kicks off
     NER → NLI processing in a background task.
     """
-    import json
-
     new_event = Event(
         event_type=event.event_type,
         signal=None,           # filled in by background task after NLI
         status="received",
-        raw_payload=json.dumps({
-            "account_id": event.account_id,
-            "account_name": event.account_name,
-            "cmrr": event.cmrr,
-            "days_since_login": event.days_since_login,
-            # Note: raw_email_text is intentionally omitted from the payload log
-            # to avoid storing raw PII. The anonymized version is processed in-memory.
-        }),
+        raw_payload=_safe_event_payload(event),
     )
     db.add(new_event)
     await db.flush()          # Get the auto-generated ID before committing
@@ -199,4 +205,70 @@ async def get_event_log(
             }
             for e in events
         ]
+    }
+
+
+@router.post("/hubspot")
+async def hubspot_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    x_hubspot_signature_v3: Optional[str] = Header(None, alias="X-HubSpot-Signature-v3"),
+    x_hubspot_signature: Optional[str] = Header(None, alias="X-HubSpot-Signature"),
+    x_hubspot_signature_version: Optional[str] = Header(None, alias="X-HubSpot-Signature-Version"),
+    x_hubspot_request_timestamp: Optional[str] = Header(None, alias="X-HubSpot-Request-Timestamp"),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Inbound webhook receiver for HubSpot CRM events.
+    Verifies HMAC SHA-256 signature when secret is configured, normalizes payload,
+    persists the event, and triggers background processing.
+    """
+    import json
+    from api.services.hubspot_service import verify_hubspot_signature, parse_hubspot_payload
+
+    body_bytes = await request.body()
+    sig = x_hubspot_signature_v3 or x_hubspot_signature or ""
+    signature_version = "v3" if x_hubspot_signature_v3 else (x_hubspot_signature_version or "v1")
+    client_secret = getattr(settings, "hubspot_client_secret", "") or ""
+
+    if client_secret and not verify_hubspot_signature(
+        request_body=body_bytes,
+        signature=sig,
+        client_secret=client_secret,
+        timestamp=x_hubspot_request_timestamp or "",
+        url=str(request.url),
+        method=request.method,
+        signature_version=signature_version,
+    ):
+        raise HTTPException(status_code=401, detail="Invalid HubSpot signature.")
+
+    try:
+        raw_json = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+    except Exception:
+        raw_json = {}
+
+    parsed = parse_hubspot_payload(raw_json)
+    evt = WebhookEvent(**parsed)
+
+    new_event = Event(
+        event_type=evt.event_type,
+        signal=None,
+        status="received",
+        # Never persist raw_email_text. It may contain customer PII and is only
+        # retained in memory long enough for local masking and classification.
+        raw_payload=_safe_event_payload(evt),
+    )
+    db.add(new_event)
+    await db.flush()
+    event_id = new_event.id
+    await db.commit()
+
+    background_tasks.add_task(_process_event, evt, event_id)
+
+    return {
+        "status": "accepted",
+        "event_id": event_id,
+        "source": "hubspot_crm",
+        "account_name": evt.account_name,
+        "message": f"HubSpot signal for '{evt.account_name}' queued.",
     }

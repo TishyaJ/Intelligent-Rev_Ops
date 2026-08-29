@@ -16,18 +16,26 @@ CANDIDATE_LABELS = [
     "general inquiry",
 ]
 
-# Try loading HuggingFace pipeline
-try:
-    from transformers import pipeline as hf_pipeline
-    _classifier = hf_pipeline(
-        "zero-shot-classification",
-        model="facebook/bart-large-mnli",
-        device=-1  # CPU only — keep local
-    )
-    HF_AVAILABLE = True
-except Exception:
-    _classifier = None
-    HF_AVAILABLE = False
+_classifier = None
+_hf_checked = False
+
+
+def _get_classifier():
+    global _classifier, _hf_checked
+    if _hf_checked:
+        return _classifier
+    _hf_checked = True
+    try:
+        from transformers import pipeline as hf_pipeline
+        _classifier = hf_pipeline(
+            "zero-shot-classification",
+            model="facebook/bart-large-mnli",
+            device=-1  # CPU only — keep local
+        )
+    except Exception:
+        _classifier = None
+    return _classifier
+
 
 # Keyword fallback map (for demo when transformers not installed)
 _KEYWORD_MAP = {
@@ -50,11 +58,15 @@ def classify_intent(text: str, threshold: float = 0.3) -> dict:
           "backend": "huggingface" | "keyword_heuristic"
         }
     """
-    if HF_AVAILABLE and _classifier:
-        result = _classifier(text, CANDIDATE_LABELS, multi_label=False)
-        scores = dict(zip(result["labels"], result["scores"]))
-        dominant = result["labels"][0] if result["scores"][0] >= threshold else "general inquiry"
-        return {"dominant_signal": dominant, "scores": scores, "backend": "huggingface"}
+    classifier = _get_classifier()
+    if classifier:
+        try:
+            result = classifier(text, CANDIDATE_LABELS, multi_label=False)
+            scores = dict(zip(result["labels"], result["scores"]))
+            dominant = result["labels"][0] if result["scores"][0] >= threshold else "general inquiry"
+            return {"dominant_signal": dominant, "scores": scores, "backend": "huggingface"}
+        except Exception:
+            pass
 
     # Keyword heuristic fallback
     text_lower = text.lower()
@@ -83,9 +95,10 @@ def map_to_signal(intent: str) -> str:
 
 
 def get_status() -> dict:
+    has_model = _classifier is not None
     return {
-        "backend": "HuggingFace bart-large-mnli" if HF_AVAILABLE else "keyword heuristic",
-        "model_size": "1.6 GB" if HF_AVAILABLE else "N/A",
+        "backend": "HuggingFace bart-large-mnli" if has_model else "keyword heuristic",
+        "model_size": "1.6 GB" if has_model else "N/A",
         "local_only": True,
-        "latency_ms": "~800ms" if HF_AVAILABLE else "<5ms"
+        "latency_ms": "~800ms" if has_model else "<5ms"
     }

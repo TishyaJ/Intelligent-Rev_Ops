@@ -38,6 +38,11 @@ class Account(Base):
     __tablename__ = "accounts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    hubspot_company_id: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True, unique=True, index=True
+    )
+    source: Mapped[str] = mapped_column(String(30), nullable=False, default="manual")
+    domain: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     tier: Mapped[str] = mapped_column(String(50), nullable=False, default="Mid-Market")
     cmrr: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
@@ -121,8 +126,14 @@ class Draft(Base):
     generated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     event: Mapped[Event] = relationship("Event", back_populates="drafts")
-    decision: Mapped[Optional[HitlDecision]] = relationship(
-        "HitlDecision", back_populates="draft", uselist=False
+    # Decisions are append-only.  A draft can be revised several times before
+    # its final approval or rejection, and retaining every step is essential
+    # for an honest audit trail.
+    decisions: Mapped[list[HitlDecision]] = relationship(
+        "HitlDecision", back_populates="draft", order_by="HitlDecision.decided_at"
+    )
+    outbound_message: Mapped[Optional[OutboundMessage]] = relationship(
+        "OutboundMessage", back_populates="draft", uselist=False
     )
 
     def __repr__(self) -> str:
@@ -140,9 +151,7 @@ class HitlDecision(Base):
     __tablename__ = "hitl_decisions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    draft_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("drafts.id"), nullable=False, unique=True
-    )
+    draft_id: Mapped[int] = mapped_column(Integer, ForeignKey("drafts.id"), nullable=False)
     # "approved" | "rejected" | "revised"
     decision: Mapped[str] = mapped_column(String(50), nullable=False)
     # Free-text AE feedback — the raw signal for future fine-tuning
@@ -151,7 +160,26 @@ class HitlDecision(Base):
     reviewer: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     decided_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
-    draft: Mapped[Draft] = relationship("Draft", back_populates="decision")
+    draft: Mapped[Draft] = relationship("Draft", back_populates="decisions")
 
     def __repr__(self) -> str:
         return f"<HitlDecision draft_id={self.draft_id} decision={self.decision!r}>"
+
+
+class OutboundMessage(Base):
+    """One delivery attempt for an approved draft; recipient addresses are never stored."""
+
+    __tablename__ = "outbound_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    draft_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("drafts.id"), nullable=False, unique=True
+    )
+    provider: Mapped[str] = mapped_column(String(50), nullable=False, default="resend")
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending")
+    provider_message_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    draft: Mapped[Draft] = relationship("Draft", back_populates="outbound_message")

@@ -48,26 +48,24 @@ def create_app() -> FastAPI:
     app.include_router(webhook_router, prefix="/webhooks", tags=["webhooks"])
     app.include_router(frontend_router, prefix="/api", tags=["frontend"])
 
+    @app.get("/", include_in_schema=False)
+    async def root():
+        """Redirect humans to docs; clients should call /health."""
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse(url="/docs")
+
+    @app.get("/health", tags=["ops"])
+    async def health_check():
+        return {
+            "status": "operational",
+            "version": settings.app_version,
+            "debug": settings.debug,
+        }
+
     return app
 
 
 app = create_app()
-
-
-@app.get("/", include_in_schema=False)
-async def root():
-    """Redirect humans to docs; clients should call /health."""
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse(url="/docs")
-
-
-@app.get("/health", tags=["ops"])
-async def health_check():
-    return {
-        "status": "operational",
-        "version": settings.app_version,
-        "debug": settings.debug,
-    }
 
 
 if __name__ == "__main__":

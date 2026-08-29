@@ -9,59 +9,54 @@ Key design:
 
 import os
 import pytest
-import pytest_asyncio
+from sqlalchemy.pool import StaticPool
 
-# ── Override DATABASE_URL before importing app modules ────────────────────────
-# This must happen before `from api.core.config import settings` runs anywhere.
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test_revops.db")
-os.environ.setdefault("GROQ_API_KEY", "test-key-not-real")
-os.environ.setdefault("ALLOWED_ORIGINS", "http://localhost:5173")
+# ── macOS C-extension fork safety & thread safety ─────────────────────────────
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["OBJC_DISABLE_INITIALIZE_FORK_SAFETY"] = "YES"
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
+os.environ["GROQ_API_KEY"] = "test-key-not-real"
+os.environ["ALLOWED_ORIGINS"] = "http://localhost:5173"
 
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession  # noqa: E402
-from api.core.models import Base  # noqa: E402
-from api.core.database import get_db  # noqa: E402
+from api.core.models import Account, Base  # noqa: E402
+from api.core.database import get_db, engine as app_engine, AsyncSessionLocal  # noqa: E402
 from api.main import app  # noqa: E402
 
 
-# ── In-memory SQLite engine for tests ────────────────────────────────────────
-
-TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_revops.db"
-
-test_engine = create_async_engine(TEST_DATABASE_URL, echo=False)
-TestSessionLocal = async_sessionmaker(test_engine, expire_on_commit=False, class_=AsyncSession)
-
-
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(autouse=True)
 async def setup_test_db():
-    """Create all tables once per test session, then tear them down."""
-    async with test_engine.begin() as conn:
+    """Create all tables before each test, drop after test completes."""
+    async with app_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    async with AsyncSessionLocal() as session:
+        session.add(Account(
+            name="Test Account",
+            source="test",
+            risk_score=0.85,
+            signal="usage_drop",
+            days_since_login=15,
+        ))
+        await session.commit()
     yield
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await test_engine.dispose()
+    async with app_engine.begin() as conn:
+        await conn.run_sync(lambda c: Base.metadata.drop_all(c, checkfirst=True))
 
 
 @pytest.fixture()
 async def db_session():
-    """Yield a clean database session per test, rolled back after each test."""
-    async with TestSessionLocal() as session:
+    """Yield a database session from the shared app engine."""
+    async with AsyncSessionLocal() as session:
         yield session
         await session.rollback()
 
 
 @pytest.fixture()
-def test_client(db_session):
-    """
-    FastAPI TestClient with the DB dependency overridden to use SQLite.
-    Sync TestClient is fine for route testing — no async complications.
-    """
-    from fastapi.testclient import TestClient
+async def async_client():
+    """Native async HTTP client for testing async FastAPI routes without thread blocking."""
+    from httpx import AsyncClient, ASGITransport
 
-    async def override_get_db():
-        yield db_session
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app, raise_server_exceptions=True) as client:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
-    app.dependency_overrides.clear()

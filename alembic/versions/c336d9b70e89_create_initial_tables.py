@@ -27,6 +27,9 @@ def upgrade() -> None:
     op.create_table(
         "accounts",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column("hubspot_company_id", sa.String(100), nullable=True, unique=True),
+        sa.Column("source", sa.String(30), nullable=False, server_default="manual"),
+        sa.Column("domain", sa.String(255), nullable=True),
         sa.Column("name", sa.String(200), nullable=False),
         sa.Column("tier", sa.String(50), nullable=False, server_default="Mid-Market"),
         sa.Column("cmrr", sa.Float(), nullable=False, server_default="0.0"),
@@ -42,6 +45,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(), server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.func.now()),
     )
+    op.create_index("ix_accounts_hubspot_company_id", "accounts", ["hubspot_company_id"])
 
     # ── events ────────────────────────────────────────────────────────────────
     op.create_table(
@@ -83,7 +87,6 @@ def upgrade() -> None:
             sa.Integer(),
             sa.ForeignKey("drafts.id"),
             nullable=False,
-            unique=True,
         ),
         sa.Column("decision", sa.String(50), nullable=False),
         sa.Column("feedback", sa.Text(), nullable=True),
@@ -91,9 +94,22 @@ def upgrade() -> None:
         sa.Column("decided_at", sa.DateTime(), server_default=sa.func.now()),
     )
 
+    op.create_table(
+        "outbound_messages",
+        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column("draft_id", sa.Integer(), sa.ForeignKey("drafts.id"), nullable=False, unique=True),
+        sa.Column("provider", sa.String(50), nullable=False, server_default="resend"),
+        sa.Column("status", sa.String(50), nullable=False, server_default="pending"),
+        sa.Column("provider_message_id", sa.String(255), nullable=True),
+        sa.Column("error_message", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.func.now()),
+        sa.Column("sent_at", sa.DateTime(), nullable=True),
+    )
+
 
 def downgrade() -> None:
     """Drop tables in reverse dependency order."""
+    op.drop_table("outbound_messages")
     op.drop_table("hitl_decisions")
     op.drop_table("drafts")
     op.drop_table("events")

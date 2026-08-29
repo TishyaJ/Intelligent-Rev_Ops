@@ -1,4 +1,19 @@
 services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://revops:revops@postgres:5432/revops
+      ALLOWED_ORIGINS: http://localhost:5173
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head && uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 2"
+
   # ── PostgreSQL ─────────────────────────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
@@ -15,19 +30,6 @@ services:
       test: ["CMD-SHELL", "pg_isready -U revops"]
       interval: 5s
       timeout: 5s
-      retries: 5
-
-  # ── Redis ──────────────────────────────────────────────────────────────────
-  # Used for: draft state during HITL wait, simple task queuing.
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
       retries: 5
 
 volumes:

@@ -1,135 +1,90 @@
-# RevOps AI — Human-Approved Churn Recovery Workflow
+# RevOps AI — Human-Approved Churn Recovery
 
-A Revenue Operations AI system that turns HubSpot churn signals into auditable email drafts, with a mandatory human approval step before anything is sent.
+RevOps AI is a learning-oriented, production-minded CRM workflow. It turns account-risk signals into AI-assisted email drafts, but keeps a person in control: a draft must be explicitly approved before the separate delivery action can send it.
 
-> **Status:** Active development. See [What's Implemented](#whats-implemented) for an honest breakdown of what works vs. what's planned.
+It is suitable for a college demonstration and local development. Do **not** expose it publicly until authentication, authorization, rate limiting, and production secret management are added.
 
----
+## What is implemented
 
-## What's Implemented
+- FastAPI backend with SQLAlchemy, Alembic migrations, SQLite/PostgreSQL support, and a React dashboard.
+- Manual account import and a one-page HubSpot Companies sync using a HubSpot private-app token.
+- Local spaCy PII masking before zero-shot NLI classification of free-text webhook signals.
+- Random Forest risk scoring and Groq/LiteLLM-backed recovery-email drafts, with a safe template fallback.
+- Append-only human review decisions: approve, revise, or reject.
+- Explicit Resend delivery endpoint with `disabled` as the default and an idempotency key per draft.
+- Docker Compose, frontend build checks, and GitHub Actions for linting, type checking, and tests.
 
-| Feature | Status |
-|---|---|
-| FastAPI backend — health, accounts, draft generation | ✅ Working |
-| Random Forest churn scorer (scikit-learn, trained on synthetic data) | ✅ Working |
-| Local PII anonymization via spaCy NER (or regex fallback) | ✅ Working |
-| Zero-shot intent classification (HuggingFace BART-MNLI or keyword fallback) | ✅ Working |
-| React/Vite dashboard — account monitor, draft panel, pipeline view | ✅ Working |
-| CrewAI-based draft generation path (requires GROQ_API_KEY) | ✅ Working |
-| Config layer — all settings from env vars, no hardcoded values | ✅ Working |
-| Docker Compose — local Postgres + Redis | ✅ Setup |
-| GitHub Actions CI — ruff, mypy, pytest | ✅ Setup |
-| Test suite — NER, signal classifier, API endpoints | ✅ Scaffold |
+## Safety model
 
-| Feature | Status |
-|---|---|
-| PostgreSQL persistence (accounts, events, drafts, decisions) | 🔧 Phase 2 |
-| LiteLLM multi-provider routing (Groq → OpenAI fallback) | 🔧 Phase 3 |
-| Prompt templates as files (not inline Python strings) | 🔧 Phase 3 |
-| HubSpot webhook signature verification | 🔧 Phase 4 |
-| HITL approval/rejection persisted to database | 🔧 Phase 4 |
-| Real-time draft push via WebSocket | 🔧 Phase 4 |
-| Frontend component split (App.jsx refactor) | 🔧 Phase 4 |
-| AWS deployment | 🔧 Phase 5 |
+1. An event or imported account is saved in the database.
+2. The backend can create a draft with status `pending`.
+3. A reviewer must approve it. The approval is recorded in `hitl_decisions`.
+4. Only then can the client call the delivery endpoint.
+5. Delivery remains blocked unless `EMAIL_DELIVERY_MODE` is deliberately set to `test` or `live`.
 
----
+Recipient email addresses are used only for a delivery request and are not stored in the database. Raw email text submitted to the webhook is anonymized in memory; the persisted event payload contains only safe metadata.
 
 ## Architecture
 
-```
-HubSpot webhook (or demo event)
-        │
-        ▼
-FastAPI API ──► PostgreSQL
-        │        accounts, events, drafts, decisions
-        ▼
-Background worker
-        │
-   ┌────┴────────────────────┐
-   │                         │
-spaCy NER              Random Forest
-(PII masking)          (churn score)
-   │                         │
-   └────────┬────────────────┘
-            ▼
-     LiteLLM (Groq → OpenAI)
-     Draft generation
-            │
-            ▼
-   Postgres: draft saved, status=pending
-            │
-            ▼
-   React dashboard — AE reviews
-            │
-   Approve / Reject / Revise
-            │
-            ▼
-   Decision persisted — (stub) HubSpot email staging
+```mermaid
+flowchart LR
+  UI["React dashboard"] --> API["FastAPI API"]
+  CRM["HubSpot or manual import"] --> API
+  Events["Webhook events"] --> PII["spaCy PII masking"] --> NLI["NLI intent classifier"] --> API
+  API <--> DB[("SQLite locally / PostgreSQL in Docker")]
+  API --> ML["Risk scorer"]
+  API --> LLM["LiteLLM → Groq\n(template fallback)"]
+  LLM --> Draft["Pending draft"] --> HITL["Human review"]
+  HITL -->|"approved"| Delivery["Explicit delivery call"] --> Resend["Resend API"]
 ```
 
----
+CrewAI flow files are retained as a prototype and are **not** on the live API request path. The running API uses explicit service functions so its behaviour stays understandable and testable.
 
-## Tech Stack
+## Quick start — local development
 
-| Layer | Technology |
-|---|---|
-| Backend | FastAPI + Uvicorn |
-| Database | PostgreSQL (SQLAlchemy async + Alembic) |
-| Task queue | Redis |
-| LLM routing | LiteLLM (Groq, OpenAI) |
-| Agent orchestration | CrewAI Flows |
-| ML | scikit-learn RandomForestClassifier |
-| NLP — PII | spaCy `en_core_web_sm` (regex fallback) |
-| NLP — Intent | HuggingFace `facebook/bart-large-mnli` (keyword fallback) |
-| Frontend | React 19 + Vite |
-| CI | GitHub Actions |
-| Local dev | Docker Compose |
+### 1. Create a clean Python environment
 
----
-
-## Quick Start (Local Development)
-
-### Prerequisites
-- Python 3.10+
-- Node.js 20+
-- Docker + Docker Compose
-- A [Groq API key](https://console.groq.com) (free)
-
-### 1 — Clone and configure
+Use Python 3.12 if available. Do not mix the project's pinned dependencies with globally installed CrewAI or MCP packages.
 
 ```bash
-git clone <your-repo-url>
-cd intelligent-revops-agent
-
-cp .env.example .env
-# Edit .env — add your GROQ_API_KEY at minimum
-```
-
-### 2 — Start the database
-
-```bash
-docker compose up -d
-# Starts PostgreSQL on :5432 and Redis on :6379
-```
-
-### 3 — Python backend
-
-```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-
+cd /Users/tishyajha/Developer/projects/RevOps/intelligent-revops-agent
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
 pip install -e ".[dev]"
+python -m spacy download en_core_web_sm
+```
 
-# Generate synthetic training data (first time only)
-python data/generate_mock.py
+### 2. Configure local settings
 
+```bash
+cp .env.example .env
+```
+
+For a Docker-free local run, set this in `.env`:
+
+```dotenv
+DATABASE_URL=sqlite+aiosqlite:///./revops_dev.sqlite3
+GROQ_API_KEY=your_groq_key
+```
+
+Then initialize the database:
+
+```bash
+alembic upgrade head
+python seed_demo.py
+```
+
+### 3. Start the application
+
+In one terminal:
+
+```bash
+source .venv/bin/activate
 uvicorn api.main:app --reload --port 8000
 ```
 
-- API docs: http://localhost:8000/docs
-- Health check: http://localhost:8000/health
-
-### 4 — React frontend
+In another terminal:
 
 ```bash
 cd frontend
@@ -137,53 +92,104 @@ npm install
 npm run dev
 ```
 
-- Dashboard: http://localhost:5173
+Open the dashboard at <http://localhost:5173>, the API documentation at <http://localhost:8000/docs>, and the health check at <http://localhost:8000/health>.
 
----
+## Common workflows
 
-## Running Tests
+### Feed account data manually
 
-```bash
-# From repo root, with .venv active
-pytest tests/ -v
+`POST /api/accounts/import` accepts a JSON list of accounts. This is the safest way to demonstrate the system without connecting a CRM:
+
+```json
+[
+  {
+    "name": "Example Labs",
+    "cmrr": 12000,
+    "risk_score": 0.82,
+    "signal": "usage_drop",
+    "days_since_login": 21
+  }
+]
 ```
 
----
+### Connect HubSpot
 
-## Running CI Locally
+1. Create a HubSpot private app with permission to read companies.
+2. Put its token in `HUBSPOT_ACCESS_TOKEN` in `.env`.
+3. Call `POST /api/accounts/sync/hubspot` from Swagger or the dashboard.
 
-```bash
-ruff check .          # Lint
-mypy api/ agents/ models/  # Type check
-pytest tests/ -v      # Tests
-```
+The initial integration imports one page (up to 100) of company properties: name, domain, annual revenue, and industry. Annual revenue is intentionally not treated as monthly recurring revenue. Webhook support validates HubSpot HMAC signatures when `HUBSPOT_CLIENT_SECRET` is configured.
 
----
+### Send a real email safely
 
-## Data Privacy Design
+1. Create and approve a draft in the dashboard.
+2. Create a Resend account and verify a sending domain.
+3. First use `EMAIL_DELIVERY_MODE=test`, `RESEND_API_KEY`, `EMAIL_FROM`, and `EMAIL_TEST_RECIPIENTS` in `.env`.
+4. Call `POST /api/drafts/{draft_id}/deliver` with `recipient_email`.
+5. Only after testing, change the mode to `live`.
 
-All NER inference runs **locally** (in-process, CPU-only, no network call) before any data is sent to a cloud LLM. The anonymized text — not the raw text — is what reaches Groq/OpenAI.
+There is no automatic “approve and send” path. An already sent draft cannot be sent again through this API.
 
-| Step | Where it runs | What it receives |
+## Environment variables
+
+Copy [`.env.example`](.env.example) to `.env`; never commit `.env`.
+
+| Variable | Required for | Default / notes |
 |---|---|---|
-| spaCy NER | Local CPU | Raw text with PII |
-| Random Forest | Local (in-process) | Structured features, no PII |
-| Groq/LiteLLM | Cloud | Anonymized text only |
+| `DATABASE_URL` | Database | PostgreSQL default; use SQLite URL for Docker-free local work |
+| `GROQ_API_KEY` | LLM drafts | A template fallback is used if unavailable |
+| `ALLOWED_ORIGINS` | Browser access | `http://localhost:5173` |
+| `HUBSPOT_ACCESS_TOKEN` | HubSpot company sync | Optional |
+| `HUBSPOT_CLIENT_SECRET` | Signed HubSpot webhooks | Optional |
+| `EMAIL_DELIVERY_MODE` | Email delivery | `disabled`, `test`, or `live`; defaults to `disabled` |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Resend delivery | Required in `test` or `live` mode |
+| `EMAIL_TEST_RECIPIENTS` | Test email delivery | Comma-separated allow-list |
 
----
+## Docker / PostgreSQL
 
-## What This Is Not (Yet)
+Once Docker Desktop is installed and running:
 
-- **Not multi-tenant** — single organization deployment
-- **Not fine-tuned** — using base LLMs
-- **Not sending real emails** — CRM dispatch is stubbed
-- **Not Kubernetes** — Docker Compose for local, plain EC2 for deployment
+```bash
+docker compose up --build
+```
 
----
+The API is then at <http://localhost:8000>. Compose starts PostgreSQL and runs Alembic migrations before starting Uvicorn. Docker is optional for the local SQLite walkthrough above.
 
-## Contributing
+## Quality checks
 
-1. Create a feature branch: `git checkout -b feat/your-feature`
-2. Make changes, write tests
-3. `ruff check . && pytest tests/` must pass
-4. Open a PR against `main`
+```bash
+source .venv/bin/activate
+pip check
+ruff check .
+mypy api/ agents/ models/
+pytest tests/ -v
+
+cd frontend
+npm run lint
+npm run build
+```
+
+GitHub Actions runs the equivalent Python and frontend checks on pushes and pull requests. Mypy is currently advisory in CI while type coverage is improved.
+
+## Important project locations
+
+| Location | Responsibility |
+|---|---|
+| `api/main.py` | FastAPI application and static frontend hosting |
+| `api/frontend_handler.py` | Account, draft, HITL, HubSpot sync, and delivery routes |
+| `api/webhook_handler.py` | Generic and HubSpot webhook ingestion |
+| `api/services/` | Focused account, LLM, HubSpot, email, and signature services |
+| `api/core/` | Settings, database connection, models, and enums |
+| `models/` | PII, NLI, and churn-risk components |
+| `agents/` | CrewAI prototype flows and versioned prompt templates |
+| `frontend/src/` | React UI, API client, components, hooks, and utilities |
+| `alembic/` | Database schema migration history |
+| `tests/` | API and service tests |
+
+## Current limits and next steps
+
+- Single-organization prototype; add user accounts and role-based access before real deployment.
+- HubSpot sync is intentionally small and manual; add pagination, scheduled syncs, OAuth, and field mapping only when needed.
+- There is no background job queue or webhook retry mechanism yet.
+- Add an error tracker and a managed PostgreSQL service before hosting for other people.
+- Keep real API keys in a secret manager in production; `.env` is only for local development.

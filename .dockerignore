@@ -1,0 +1,15 @@
+.env
+.env.*
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.coverage
+htmlcov
+.git
+.github
+*.sqlite3
+revops_dev.db
+frontend/node_modules
+frontend/dist
+.DS_Store

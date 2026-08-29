@@ -22,17 +22,27 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from api.core.config import settings
 from api.core.models import Base
 
-# ── Engine ──────────────────────────────────────────────────────────────────
-# echo=True logs every SQL statement — useful during development.
-# Set DEBUG=false in production to silence it.
+_is_sqlite = settings.database_url.startswith("sqlite")
+
+_engine_kwargs = {
+    "echo": settings.debug,
+}
+if not _is_sqlite:
+    _engine_kwargs.update({
+        "pool_pre_ping": True,
+        "pool_size": 5,
+        "max_overflow": 10,
+    })
+else:
+    from sqlalchemy.pool import StaticPool
+    _engine_kwargs.update({
+        "poolclass": StaticPool,
+        "connect_args": {"check_same_thread": False},
+    })
+
 engine = create_async_engine(
     settings.database_url,
-    echo=settings.debug,
-    # Pool settings suitable for a small single-server deployment.
-    # Increase pool_size when you start seeing "timeout waiting for connection".
-    pool_pre_ping=True,    # reconnect if a stale connection is detected
-    pool_size=5,
-    max_overflow=10,
+    **_engine_kwargs,
 )
 
 # ── Session factory ──────────────────────────────────────────────────────────
