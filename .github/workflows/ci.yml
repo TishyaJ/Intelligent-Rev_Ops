@@ -12,24 +12,8 @@ jobs:
     name: Python checks
     runs-on: ubuntu-latest
 
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: revops
-          POSTGRES_PASSWORD: revops
-          POSTGRES_DB: revops
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U revops"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 5
-
     env:
-      # Minimal env for tests — no real secrets needed
-      DATABASE_URL: postgresql+asyncpg://revops:revops@localhost:5432/revops
+      # Tests override DATABASE_URL to isolated in-memory SQLite in conftest.py.
       GROQ_API_KEY: test-key-not-real
       ALLOWED_ORIGINS: http://localhost:5173
 
