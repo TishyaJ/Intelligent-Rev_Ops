@@ -5,7 +5,7 @@ All tests use the `async_client` fixture from conftest.py.
 
 from sqlalchemy import func, select
 
-from api.core.models import Event, HitlDecision
+from api.core.models import Draft, Event, HitlDecision
 
 
 class TestHealthEndpoint:
@@ -94,6 +94,12 @@ class TestWebhookEndpoint:
         event = result.scalar_one_or_none()
         assert event is not None, "Event was not found in the database"
         assert event.event_type == "champion_inactive"
+        assert event.status == "completed"
+
+        draft = await db_session.scalar(select(Draft).where(Draft.event_id == event_id))
+        assert draft is not None, "CrewAI Flow did not persist a pending draft"
+        assert draft.status == "pending"
+        assert draft.signal == "champion"
 
     async def test_get_events_returns_list(self, async_client):
         """GET /webhooks/events should return a list of events."""

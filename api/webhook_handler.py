@@ -2,12 +2,12 @@
 Webhook Handler — Async Inbound Signal Receiver
 
 Receives events from CRM / product analytics and persists them to the database.
-Each event runs through: NER anonymization → NLI intent classification → DB write.
-
-The CrewAI orchestrator is called here in the background task (Phase 3).
-For now, we persist the event record and mark it completed.
+Each event runs through: local NER anonymization → NLI intent classification →
+CrewAI Flow orchestration → persisted pending draft. Human review and delivery
+remain separate API actions.
 """
 
+import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
@@ -16,9 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.config import settings
 from api.core.database import get_db
-from api.core.models import Event
+from api.core.models import Account, Draft, Event
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 # ── Request schema ────────────────────────────────────────────────────────────
@@ -51,10 +52,11 @@ def _safe_event_payload(event: WebhookEvent) -> str:
 
 async def _process_event(event_payload: WebhookEvent, event_id: int) -> None:
     """
-    Background task: NER anonymization → NLI intent classification → DB update.
+    Background task: NER anonymization → NLI → CrewAI Flow → pending draft.
 
     Uses a fresh DB session (not the request session, which is already closed).
     """
+    from agents.orchestrator import RevenueRecoveryFlow
     from api.core.database import AsyncSessionLocal
     from models.ner_extractor import anonymize
     from models.ner_extractor import get_status as ner_status
@@ -67,35 +69,71 @@ async def _process_event(event_payload: WebhookEvent, event_id: int) -> None:
         if not event_record:
             return
 
-        event_record.status = "processing"
-        await session.commit()
+        try:
+            event_record.status = "processing"
+            await session.commit()
 
-        signal: str
-        if event_payload.raw_email_text:
-            # Step 1 — PII anonymization (runs locally, nothing leaves network)
-            clean_text, entities = anonymize(event_payload.raw_email_text)
-            event_record.entities_masked = len(entities)
-            event_record.ner_backend = ner_status()["backend"]
+            signal: str
+            if event_payload.raw_email_text:
+                # Step 1 — PII anonymization runs locally; only the normalized
+                # signal, never the raw text, is passed to the agentic Flow.
+                clean_text, entities = anonymize(event_payload.raw_email_text)
+                event_record.entities_masked = len(entities)
+                event_record.ner_backend = ner_status()["backend"]
 
-            # Step 2 — Zero-shot NLI intent classification on anonymized text
-            classification = classify_intent(clean_text)
-            signal = map_to_signal(classification["dominant_signal"])
-            event_record.nli_backend = classification["backend"]
-        else:
-            # Map event_type directly to internal signal taxonomy
-            _signal_map = {
-                "feature_usage_dropped": "usage_drop",
-                "champion_inactive":     "champion",
-                "competitor_mention":    "competitor",
-                "payment_overdue":       "payment",
-            }
-            signal = _signal_map.get(event_payload.event_type, "usage_drop")
+                # Step 2 — zero-shot NLI runs on the anonymized text.
+                classification = classify_intent(clean_text)
+                signal = map_to_signal(classification["dominant_signal"])
+                event_record.nli_backend = classification["backend"]
+            else:
+                # Map event_type directly to internal signal taxonomy.
+                signal_map = {
+                    "feature_usage_dropped": "usage_drop",
+                    "champion_inactive": "champion",
+                    "competitor_mention": "competitor",
+                    "payment_overdue": "payment",
+                }
+                signal = signal_map.get(event_payload.event_type, "usage_drop")
 
-        event_record.signal = signal
-        event_record.status = "completed"
-        await session.commit()
+            account = await session.get(Account, event_payload.account_id)
+            if account is not None:
+                event_record.account_id = account.id
+                risk_score = account.risk_score
+            else:
+                risk_score = 0.5
 
-        # Phase 3: trigger CrewAI orchestrator here after draft generation is wired.
+            event_record.signal = signal
+            flow = RevenueRecoveryFlow()
+            draft_result = await flow.kickoff_async(
+                inputs={
+                    "account_name": event_payload.account_name,
+                    "signal": signal,
+                    "risk_score": risk_score,
+                    "days_since_login": event_payload.days_since_login or 0,
+                }
+            )
+            if not isinstance(draft_result, dict):
+                raise RuntimeError("CrewAI Flow did not return a draft.")
+
+            session.add(
+                Draft(
+                    event_id=event_record.id,
+                    account_name=event_payload.account_name,
+                    signal=signal,
+                    subject=draft_result["subject"],
+                    body=draft_result["body"],
+                    framework=draft_result["framework"],
+                    model_used=draft_result["model_used"],
+                    prompt_version=draft_result["prompt_version"],
+                    status="pending",
+                )
+            )
+            event_record.status = "completed"
+            await session.commit()
+        except Exception:
+            event_record.status = "failed"
+            await session.commit()
+            logger.exception("event_processing_failed event_id=%s", event_id)
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -128,7 +166,7 @@ async def receive_event(
         "status": "accepted",
         "event_id": event_id,
         "message": f"Event '{event.event_type}' for '{event.account_name}' queued.",
-        "pipeline": "NER → NLI → Orchestrator → HITL",
+        "pipeline": "NER → NLI → CrewAI Flow → persisted draft → HITL",
     }
 
 

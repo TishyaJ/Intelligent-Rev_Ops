@@ -38,7 +38,10 @@ flowchart LR
   HITL -->|"approved"| Delivery["Explicit delivery call"] --> Resend["Resend API"]
 ```
 
-CrewAI flow files are retained as a prototype and are **not** on the live API request path. The running API uses explicit service functions so its behaviour stays understandable and testable.
+Webhook processing uses a deterministic CrewAI Flow to coordinate the analyst,
+recovery-planning, and copywriting stages. The Flow only creates a `pending`
+draft; FastAPI owns the persisted Human-in-the-Loop decision and the separate,
+explicit delivery action.
 
 ## Quick start — local development
 
@@ -181,7 +184,7 @@ GitHub Actions runs the equivalent Python and frontend checks on pushes and pull
 | `api/services/` | Focused account, LLM, HubSpot, email, and signature services |
 | `api/core/` | Settings, database connection, models, and enums |
 | `models/` | PII, NLI, and churn-risk components |
-| `agents/` | CrewAI prototype flows and versioned prompt templates |
+| `agents/` | Live CrewAI Flow orchestration and versioned prompt templates |
 | `frontend/src/` | React UI, API client, components, hooks, and utilities |
 | `alembic/` | Database schema migration history |
 | `tests/` | API and service tests |

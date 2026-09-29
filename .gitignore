@@ -66,3 +66,6 @@ logs/
 *.db
 *.sqlite
 *.sqlite3
+
+# ── CrewAI local session state ──────────────────────────────────────────────
+*.ses

@@ -26,6 +26,8 @@ dependencies = [
     "langchain-groq==0.2.3",
 
     # Agent orchestration
+    # CrewAI 0.80 imports pkg_resources, which is provided by setuptools <81.
+    "setuptools>=70,<81",
     "crewai==0.80.0",
     "crewai-tools==0.17.0",
 
