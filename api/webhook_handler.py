@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.config import settings
 from api.core.database import get_db
-from api.core.models import Account, Draft, Event
+from api.core.models import Account, Event
+from api.services.recovery_service import build_pending_draft, run_recovery_flow
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -28,9 +29,7 @@ class WebhookEvent(BaseModel):
     event_type: str           # e.g. "feature_usage_dropped", "champion_inactive"
     account_id: int
     account_name: str
-    cmrr: float | None = 0
     days_since_login: int | None = 0
-    signal_value: float | None = None
     raw_email_text: str | None = None  # Triggers NER + NLI if present
 
 
@@ -41,9 +40,7 @@ def _safe_event_payload(event: WebhookEvent) -> str:
     return json.dumps({
         "account_id": event.account_id,
         "account_name": event.account_name,
-        "cmrr": event.cmrr,
         "days_since_login": event.days_since_login,
-        "signal_value": event.signal_value,
         "contains_email_text": bool(event.raw_email_text),
     })
 
@@ -56,7 +53,6 @@ async def _process_event(event_payload: WebhookEvent, event_id: int) -> None:
 
     Uses a fresh DB session (not the request session, which is already closed).
     """
-    from agents.orchestrator import RevenueRecoveryFlow
     from api.core.database import AsyncSessionLocal
     from models.ner_extractor import anonymize
     from models.ner_extractor import get_status as ner_status
@@ -103,29 +99,18 @@ async def _process_event(event_payload: WebhookEvent, event_id: int) -> None:
                 risk_score = 0.5
 
             event_record.signal = signal
-            flow = RevenueRecoveryFlow()
-            draft_result = await flow.kickoff_async(
-                inputs={
-                    "account_name": event_payload.account_name,
-                    "signal": signal,
-                    "risk_score": risk_score,
-                    "days_since_login": event_payload.days_since_login or 0,
-                }
+            draft_result = await run_recovery_flow(
+                account_name=event_payload.account_name,
+                signal=signal,
+                risk_score=risk_score,
+                days_since_login=event_payload.days_since_login or 0,
             )
-            if not isinstance(draft_result, dict):
-                raise RuntimeError("CrewAI Flow did not return a draft.")
-
             session.add(
-                Draft(
+                build_pending_draft(
                     event_id=event_record.id,
                     account_name=event_payload.account_name,
                     signal=signal,
-                    subject=draft_result["subject"],
-                    body=draft_result["body"],
-                    framework=draft_result["framework"],
-                    model_used=draft_result["model_used"],
-                    prompt_version=draft_result["prompt_version"],
-                    status="pending",
+                    result=draft_result,
                 )
             )
             event_record.status = "completed"
@@ -168,52 +153,6 @@ async def receive_event(
         "message": f"Event '{event.event_type}' for '{event.account_name}' queued.",
         "pipeline": "NER → NLI → CrewAI Flow → persisted draft → HITL",
     }
-
-
-@router.post("/champion_inactive")
-async def champion_inactive(
-    account_id: int,
-    account_name: str,
-    background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
-):
-    """Champion departure shortcut — triggers Champion Leaves recovery framework."""
-    evt = WebhookEvent(
-        event_type="champion_inactive",
-        account_id=account_id,
-        account_name=account_name,
-    )
-    new_event = Event(event_type="champion_inactive", signal="champion", status="received")
-    db.add(new_event)
-    await db.flush()
-    event_id = new_event.id
-    await db.commit()
-
-    background_tasks.add_task(_process_event, evt, event_id)
-    return {"status": "accepted", "event_id": event_id, "signal": "champion"}
-
-
-@router.post("/usage_dropped")
-async def usage_dropped(
-    account_id: int,
-    account_name: str,
-    background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
-):
-    """Usage drop shortcut — triggers Empathy Labeling recovery framework."""
-    evt = WebhookEvent(
-        event_type="feature_usage_dropped",
-        account_id=account_id,
-        account_name=account_name,
-    )
-    new_event = Event(event_type="feature_usage_dropped", signal="usage_drop", status="received")
-    db.add(new_event)
-    await db.flush()
-    event_id = new_event.id
-    await db.commit()
-
-    background_tasks.add_task(_process_event, evt, event_id)
-    return {"status": "accepted", "event_id": event_id, "signal": "usage_drop"}
 
 
 @router.get("/events")

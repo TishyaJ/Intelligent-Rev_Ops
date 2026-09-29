@@ -10,8 +10,9 @@ Design principles:
   template-rendered response so the API never returns an empty draft.
 - Every call is logged with: model used, latency, estimated token count.
 
-Adding a new LLM provider: set DRAFT_MODEL_FALLBACK in .env and add its API
-key. LiteLLM handles the rest — no code changes needed.
+The current project deliberately uses one configured Groq model. Adding another
+provider belongs in a separate, tested integration rather than an implicit
+fallback path.
 """
 
 import logging
@@ -144,10 +145,8 @@ def generate_draft(
 
             import litellm
 
-            # Set provider API keys from settings — LiteLLM reads env vars
+            # LiteLLM reads the provider key from the environment.
             os.environ["GROQ_API_KEY"] = settings.groq_api_key
-            if settings.openai_api_key:
-                os.environ["OPENAI_API_KEY"] = settings.openai_api_key
 
             prompt = _load_prompt(signal_enum, account_name, risk_score, days_inactive)
 

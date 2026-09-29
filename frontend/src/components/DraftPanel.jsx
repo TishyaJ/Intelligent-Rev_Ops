@@ -10,7 +10,7 @@ export default function DraftPanel({
   hitlResult,
   onHitlAction,
   onGenerateDraft,
-  onLog,
+  onDraftUpdated,
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editSubject, setEditSubject] = useState('');
@@ -36,13 +36,12 @@ export default function DraftPanel({
       }
       onHitlAction?.({
         type: 'success',
-        msg: `✓ Approved & Persisted. Recovery playbook dispatched for ${selectedAccount?.name}.`,
+        msg: `Approved and recorded. Use the explicit delivery endpoint when ready to send.`,
       });
-      onLog?.('ok', `Draft #${draftId || 'local'} APPROVED by human AE for ${selectedAccount?.name}`);
     } catch (err) {
       onHitlAction?.({
-        type: 'success',
-        msg: `✓ Approved locally. (${err.message})`,
+        type: 'danger',
+        msg: `Approval failed: ${err.message}`,
       });
     } finally {
       setSubmitting(false);
@@ -58,13 +57,12 @@ export default function DraftPanel({
       }
       onHitlAction?.({
         type: 'danger',
-        msg: `✗ Rejected. Draft discarded. Feedback stored for model fine-tuning.`,
+        msg: 'Rejected and recorded in the audit trail.',
       });
-      onLog?.('err', `Draft #${draftId || 'local'} REJECTED by human AE. Feedback recorded.`);
     } catch (err) {
       onHitlAction?.({
         type: 'danger',
-        msg: `✗ Rejected locally. (${err.message})`,
+        msg: `Rejection failed: ${err.message}`,
       });
     } finally {
       setSubmitting(false);
@@ -83,24 +81,22 @@ export default function DraftPanel({
           reviewer: 'Account Executive',
         });
         if (res.draft) {
-          currentDraft.subject = res.draft.subject;
-          currentDraft.body = res.draft.body;
+          onDraftUpdated?.({
+            ...currentDraft,
+            subject: res.draft.subject,
+            body: res.draft.body,
+          });
         }
-      } else {
-        currentDraft.subject = editSubject;
-        currentDraft.body = editBody;
       }
       setIsEditing(false);
       onHitlAction?.({
         type: 'success',
         msg: `✓ Revision saved to database. Ready for dispatch approval.`,
       });
-      onLog?.('ok', `Draft #${draftId || 'local'} revised with custom edits.`);
     } catch (err) {
-      setIsEditing(false);
       onHitlAction?.({
-        type: 'warn',
-        msg: `Revision saved locally (${err.message}).`,
+        type: 'danger',
+        msg: `Revision failed: ${err.message}`,
       });
     } finally {
       setSubmitting(false);
@@ -231,7 +227,7 @@ export default function DraftPanel({
           <div style={{ marginTop: 12 }}>
             <input
               type="text"
-              placeholder="AE Feedback / Notes (optional — logs to RLHF dataset)..."
+              placeholder="Reviewer feedback (optional — saved to audit history)"
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
               style={{

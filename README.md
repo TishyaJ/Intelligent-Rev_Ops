@@ -9,7 +9,7 @@ It is suitable for a college demonstration and local development. Do **not** exp
 - FastAPI backend with SQLAlchemy, Alembic migrations, SQLite/PostgreSQL support, and a React dashboard.
 - Manual account import and a one-page HubSpot Companies sync using a HubSpot private-app token.
 - Local spaCy PII masking before zero-shot NLI classification of free-text webhook signals.
-- Random Forest risk scoring and Groq/LiteLLM-backed recovery-email drafts, with a safe template fallback.
+- HuggingFace zero-shot NLI signal classification and Groq/LiteLLM-backed recovery-email drafts, with a safe template fallback.
 - Append-only human review decisions: approve, revise, or reject.
 - Explicit Resend delivery endpoint with `disabled` as the default and an idempotency key per draft.
 - Docker Compose, frontend build checks, and GitHub Actions for linting, type checking, and tests.
@@ -32,7 +32,7 @@ flowchart LR
   CRM["HubSpot or manual import"] --> API
   Events["Webhook events"] --> PII["spaCy PII masking"] --> NLI["NLI intent classifier"] --> API
   API <--> DB[("SQLite locally / PostgreSQL in Docker")]
-  API --> ML["Risk scorer"]
+  API --> Flow["CrewAI Flow\n(analyst → planner → copywriter)"]
   API --> LLM["LiteLLM → Groq\n(template fallback)"]
   LLM --> Draft["Pending draft"] --> HITL["Human review"]
   HITL -->|"approved"| Delivery["Explicit delivery call"] --> Resend["Resend API"]
@@ -56,6 +56,14 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
 python -m spacy download en_core_web_sm
+```
+
+The NLI classifier is offline-first and uses its deterministic keyword fallback
+by default. To enable the full locally cached `facebook/bart-large-mnli` model
+before a demo, download it once and set `ENABLE_HUGGINGFACE_NLI=true`:
+
+```bash
+python -c "from transformers import pipeline; pipeline('zero-shot-classification', model='facebook/bart-large-mnli')"
 ```
 
 ### 2. Configure local settings

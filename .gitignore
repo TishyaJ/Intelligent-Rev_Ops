@@ -20,20 +20,6 @@ build/
 pip-log.txt
 pip-delete-this-directory.txt
 
-# ── Generated data — keep scripts, not outputs ─────────────────────────────
-# The large generated telemetry.csv is gitignored (reproducible via generate_mock.py).
-# The small test fixture is committed so tests run without generating data.
-data/mock_datasets/telemetry.csv
-!data/mock_datasets/fixture_small.csv
-
-# ── ML model artifacts ──────────────────────────────────────────────────────
-*.pkl
-*.joblib
-*.h5
-*.pt
-*.onnx
-models/saved/
-
 # ── Node / Frontend ─────────────────────────────────────────────────────────
 frontend/node_modules/
 frontend/dist/

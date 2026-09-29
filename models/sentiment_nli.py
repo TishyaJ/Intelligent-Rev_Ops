@@ -6,6 +6,8 @@ Falls back to fast keyword heuristics if transformers library is unavailable.
 
 from __future__ import annotations
 
+from api.core.config import settings
+
 # Candidate labels matching the spec's signal taxonomy
 CANDIDATE_LABELS = [
     "competitor comparison",
@@ -25,19 +27,27 @@ def _get_classifier():
     if _hf_checked:
         return _classifier
     _hf_checked = True
+    if not settings.enable_huggingface_nli:
+        return None
     try:
         from transformers import pipeline as hf_pipeline
+
+        # Do not download a 1.6 GB model in an API request or CI run. If an
+        # interviewer wants the full NLI model, it can be downloaded during
+        # setup and will then be loaded from the local HuggingFace cache.
         _classifier = hf_pipeline(
             "zero-shot-classification",
             model="facebook/bart-large-mnli",
-            device=-1  # CPU only — keep local
+            device=-1,
+            model_kwargs={"local_files_only": True},
+            tokenizer_kwargs={"local_files_only": True},
         )
     except Exception:
         _classifier = None
     return _classifier
 
 
-# Keyword fallback map (for demo when transformers not installed)
+# Keyword fallback map when the local HuggingFace model is unavailable.
 _KEYWORD_MAP = {
     "competitor comparison": ["competitor", "alternative", "switching", "vs ", "better than"],
     "cancellation threat":   ["cancel", "terminate", "not renewing", "walk away", "end contract"],

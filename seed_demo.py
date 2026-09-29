@@ -1,6 +1,5 @@
 """
 Demo seed script — calls the running backend API to insert demo accounts.
-Much faster than direct DB import because it avoids loading ML libraries.
 
 Usage (backend must be running on port 8000):
     python seed_demo.py

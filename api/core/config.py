@@ -27,14 +27,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://revops:revops@localhost:5432/revops"
 
     # ── LLM Providers ─────────────────────────────────────────────────────
-    # At least GROQ_API_KEY is required. Others are optional fallbacks.
+    # A missing key is safe: draft generation falls back to a local template.
     groq_api_key: str = ""
-    openai_api_key: str = ""           # Optional: fallback if Groq rate-limits
-    anthropic_api_key: str = ""        # Optional: secondary fallback
-
-    # Which model to use for draft generation (overridable per-environment)
     draft_model: str = "groq/llama-3.1-8b-instant"
-    draft_model_fallback: str = "gpt-4o-mini"
 
     # ── HubSpot ───────────────────────────────────────────────────────────
     hubspot_client_secret: str = ""    # Used to verify webhook HMAC signatures
@@ -52,15 +47,11 @@ class Settings(BaseSettings):
     def email_test_recipients_list(self) -> list[str]:
         return [email.strip().lower() for email in self.email_test_recipients.split(",") if email.strip()]
 
-    # ── Agents ────────────────────────────────────────────────────────────
-    # Max tokens for generated email draft
+    # ── Draft generation ───────────────────────────────────────────────────
     draft_max_tokens: int = 500
-    # Max number of revision loops before giving up
-    max_revision_loops: int = 3
 
-    # ── Data paths ────────────────────────────────────────────────────────
-    telemetry_csv_path: str = "data/mock_datasets/telemetry.csv"
-    test_fixture_csv_path: str = "data/mock_datasets/fixture_small.csv"
+    # Load the large NLI model only after it has been downloaded locally.
+    enable_huggingface_nli: bool = False
 
     @property
     def allowed_origins_list(self) -> list[str]:

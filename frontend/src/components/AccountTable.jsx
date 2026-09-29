@@ -45,7 +45,7 @@ export default function AccountTable({
           <div className="metric-label">PORTFOLIO CHURN PROB</div>
           <div className="metric-value orange">{avgRisk.toFixed(1)}%</div>
           <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-            Random Forest ML scoring
+            Risk score and churn signal
           </div>
         </div>
 
@@ -53,15 +53,7 @@ export default function AccountTable({
           <div className="metric-label">MONITORED ARR</div>
           <div className="metric-value green">${Math.round((totalCMRR * 12) / 1000).toLocaleString()}K</div>
           <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-            Active telemetry sweep
-          </div>
-        </div>
-
-        <div className="metric-card blue">
-          <div className="metric-label">AGENT RECOVERY CVR</div>
-          <div className="metric-value blue">38.2%</div>
-          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-            Human-validated plays
+            Imported and CRM-synced accounts
           </div>
         </div>
       </div>

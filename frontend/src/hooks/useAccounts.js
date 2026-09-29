@@ -1,18 +1,13 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { api } from '../api';
 
-export function useAccounts(onLog) {
+export function useAccounts() {
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedAccountId, setSelectedAccountId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [signalFilter, setSignalFilter] = useState('all');
-
-  // Stable refs — lets loadAccounts read the latest values without
-  // being listed as deps (which would recreate the function every render).
-  const onLogRef = useRef(onLog);
-  useEffect(() => { onLogRef.current = onLog; });
 
   const selectedAccountIdRef = useRef(selectedAccountId);
   useEffect(() => { selectedAccountIdRef.current = selectedAccountId; });
@@ -28,12 +23,10 @@ export function useAccounts(onLog) {
         if (data.accounts.length > 0 && !selectedAccountIdRef.current) {
           setSelectedAccountId(data.accounts[0].id);
         }
-        onLogRef.current?.('ok', `Loaded ${data.accounts.length} accounts from FastAPI ML pipeline`);
       }
     } catch (err) {
       setError(err.message);
       setAccounts([]);
-      onLogRef.current?.('warn', `FastAPI backend unavailable (${err.message}). No demo accounts loaded.`);
     } finally {
       setLoading(false);
     }

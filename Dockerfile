@@ -27,7 +27,6 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY api/ ./api/
 COPY agents/ ./agents/
 COPY models/ ./models/
-COPY data/ ./data/
 COPY alembic.ini ./
 COPY alembic/ ./alembic/
 

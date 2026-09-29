@@ -23,26 +23,17 @@ dependencies = [
 
     # LLM routing
     "litellm==1.55.4",
-    "langchain-groq==0.2.3",
-
     # Agent orchestration
     # CrewAI 0.80 imports pkg_resources, which is provided by setuptools <81.
     "setuptools>=70,<81",
     "crewai==0.80.0",
-    "crewai-tools==0.17.0",
-
-    # ML / NLP
-    "scikit-learn==1.5.2",
-    "imbalanced-learn==0.12.4",
-    "pandas==2.2.3",
-    "numpy==1.26.4",
+    # Local NLP / ML
     "transformers==4.47.1",
     "torch==2.5.1",
     "spacy==3.8.3",
 
     # Utilities
     "httpx==0.27.2",
-    "structlog==24.4.0",
 ]
 
 [project.optional-dependencies]

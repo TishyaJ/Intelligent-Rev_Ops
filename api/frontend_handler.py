@@ -2,11 +2,11 @@
 Frontend API routes — serves the React dashboard.
 
 GET  /api/accounts  — loads persisted accounts from PostgreSQL
-POST /api/generate  — generates a draft via llm_service, persists to DB
+POST /api/generate  — runs the CrewAI Flow and persists a pending draft
 
 Design notes:
 - Dashboard data comes from the Account table, never from frontend mock values.
-- Draft generation delegates entirely to api/services/llm_service.generate_draft().
+- Draft generation delegates to the shared recovery service.
 - Every generated draft is saved to the drafts table.
 """
 
@@ -18,10 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.database import get_db
 from api.core.enums import Signal
-from api.core.models import Account, Draft, Event, HitlDecision
+from api.core.models import Account, Draft, HitlDecision
 from api.services.account_service import account_to_response, upsert_account
 from api.services.email_service import EmailDeliveryError, send_approved_draft
 from api.services.hubspot_client import HubSpotConfigurationError, sync_companies
+from api.services.recovery_service import create_account_draft
 
 router = APIRouter()
 
@@ -84,55 +85,19 @@ class GenerateRequest(BaseModel):
 @router.post("/generate")
 async def generate_draft(req: GenerateRequest, db: AsyncSession = Depends(get_db)):
     """
-    Generate a recovery email draft and persist it to the database.
-
-    The draft is always saved regardless of whether an LLM was used.
-    Status is set to 'pending' — awaiting HITL approval.
+    Run the CrewAI recovery flow and persist its output as a pending draft.
     """
-    from api.services.llm_service import generate_draft as llm_generate
-
     account_result = await db.execute(select(Account).where(Account.id == req.account_id))
     account = account_result.scalar_one_or_none()
     if account is None:
         raise HTTPException(status_code=404, detail=f"Account #{req.account_id} not found.")
 
-    result = llm_generate(
-        account_name=account.name,
-        signal=account.signal,
-        risk_score=account.risk_score,
-        days_inactive=account.days_since_login,
-    )
-
-    # Persist to DB — always, whether LLM or fallback
-    # We create a stub Event for directly-generated drafts (no webhook trigger)
-    stub_event = Event(
-        account_id=account.id,
-        event_type="direct_generate",
-        signal=account.signal,
-        status="completed",
-    )
-    db.add(stub_event)
-    await db.flush()
-
-    draft_record = Draft(
-        event_id=stub_event.id,
-        account_name=account.name,
-        signal=account.signal,
-        subject=result["subject"],
-        body=result["body"],
-        framework=result["framework"],
-        model_used=result["model_used"],
-        prompt_version=result["prompt_version"],
-        status="pending",
-    )
-    db.add(draft_record)
-    await db.flush()
-    draft_id = draft_record.id
+    draft_record, result = await create_account_draft(db, account)
     await db.commit()
 
     return {
         "status": "success",
-        "draft_id": draft_id,
+        "draft_id": draft_record.id,
         "draft": {
             "subject": result["subject"],
             "body": result["body"],
@@ -173,7 +138,13 @@ def _assert_reviewable(draft: Draft) -> None:
         )
 
 
-def _add_decision(db: AsyncSession, draft_id: int, decision: str, feedback: str | None, reviewer: str | None) -> None:
+def _add_decision(
+    db: AsyncSession,
+    draft_id: int,
+    decision: str,
+    feedback: str | None,
+    reviewer: str | None,
+) -> None:
     """Append a review event; never overwrite prior human feedback."""
     db.add(HitlDecision(
         draft_id=draft_id,
