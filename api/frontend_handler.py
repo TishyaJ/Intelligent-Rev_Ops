@@ -2,7 +2,7 @@
 Frontend API routes — serves the React dashboard.
 
 GET  /api/accounts  — loads persisted accounts from PostgreSQL
-POST /api/generate  — runs the CrewAI Flow and persists a pending draft
+POST /api/generate  — runs the LangGraph workflow and persists a pending draft
 
 Design notes:
 - Dashboard data comes from the Account table, never from frontend mock values.
@@ -15,10 +15,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from api.core.database import get_db
 from api.core.enums import Signal
-from api.core.models import Account, Draft, HitlDecision
+from api.core.models import Account, AgentRun, Draft, HitlDecision
 from api.services.account_service import account_to_response, upsert_account
 from api.services.email_service import EmailDeliveryError, send_approved_draft
 from api.services.hubspot_client import HubSpotConfigurationError, sync_companies
@@ -85,28 +86,67 @@ class GenerateRequest(BaseModel):
 @router.post("/generate")
 async def generate_draft(req: GenerateRequest, db: AsyncSession = Depends(get_db)):
     """
-    Run the CrewAI recovery flow and persist its output as a pending draft.
+    Run the policy-gated LangGraph recovery workflow and persist its pending draft.
     """
     account_result = await db.execute(select(Account).where(Account.id == req.account_id))
     account = account_result.scalar_one_or_none()
     if account is None:
         raise HTTPException(status_code=404, detail=f"Account #{req.account_id} not found.")
 
-    draft_record, result = await create_account_draft(db, account)
+    draft_record, result, agent_run = await create_account_draft(db, account)
     await db.commit()
 
     return {
         "status": "success",
         "draft_id": draft_record.id,
+        "agent_run_id": agent_run.id,
+        "policy_decision": result["policy_decision"],
         "draft": {
-            "subject": result["subject"],
-            "body": result["body"],
-            "framework": result["framework"],
-            "model_used": result["model_used"],
-            "source": result["source"],
-            "latency_ms": result["latency_ms"],
+            "subject": result["draft"]["subject"],
+            "body": result["draft"]["body"],
+            "framework": result["draft"]["framework"],
+            "model_used": result["draft"]["model_used"],
+            "source": result["draft"]["source"],
+            "latency_ms": result["draft"]["latency_ms"],
         },
     }
+
+
+def _run_to_response(run: AgentRun, include_trace: bool = False) -> dict:
+    """Serialize a run without exposing draft or customer data in trace summaries."""
+    data = {
+        "id": run.id, "account_id": run.account_id, "event_id": run.event_id,
+        "trigger": run.trigger, "autonomy_mode": run.autonomy_mode, "status": run.status,
+        "error_message": run.error_message,
+        "started_at": run.started_at.isoformat() if run.started_at else None,
+        "completed_at": run.completed_at.isoformat() if run.completed_at else None,
+    }
+    if include_trace:
+        data["steps"] = [{"node_name": s.node_name, "status": s.status, "summary": s.summary} for s in run.steps]
+        data["proposals"] = [{"action_type": p.action_type, "risk_level": p.risk_level, "policy_decision": p.policy_decision, "approval_status": p.approval_status, "payload_summary": p.payload_summary} for p in run.proposals]
+    return data
+
+
+@router.get("/agent-runs")
+async def list_agent_runs(limit: int = 20, db: AsyncSession = Depends(get_db)):
+    """Return persisted workflow executions for the dashboard activity feed."""
+    safe_limit = min(max(limit, 1), 100)
+    result = await db.execute(select(AgentRun).order_by(AgentRun.started_at.desc()).limit(safe_limit))
+    return {"runs": [_run_to_response(run) for run in result.scalars()]}
+
+
+@router.get("/agent-runs/{run_id}")
+async def get_agent_run(run_id: int, db: AsyncSession = Depends(get_db)):
+    """Return a single dynamic run trace and its policy proposal."""
+    result = await db.execute(
+        select(AgentRun)
+        .options(selectinload(AgentRun.steps), selectinload(AgentRun.proposals))
+        .where(AgentRun.id == run_id)
+    )
+    run = result.scalar_one_or_none()
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Agent run #{run_id} not found.")
+    return {"run": _run_to_response(run, include_trace=True)}
 
 
 # ── HITL (Human-in-the-Loop) Decision endpoints ───────────────────────────────

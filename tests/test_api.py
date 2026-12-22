@@ -5,7 +5,7 @@ All tests use the `async_client` fixture from conftest.py.
 
 from sqlalchemy import func, select
 
-from api.core.models import Draft, Event, HitlDecision
+from api.core.models import AgentRun, Draft, Event, HitlDecision
 
 
 class TestHealthEndpoint:
@@ -97,7 +97,7 @@ class TestWebhookEndpoint:
         assert event.status == "completed"
 
         draft = await db_session.scalar(select(Draft).where(Draft.event_id == event_id))
-        assert draft is not None, "CrewAI Flow did not persist a pending draft"
+        assert draft is not None, "LangGraph workflow did not persist a pending draft"
         assert draft.status == "pending"
         assert draft.signal == "champion"
 
@@ -125,6 +125,21 @@ class TestGenerateEndpoint:
         assert "subject" in data["draft"]
         assert "body" in data["draft"]
         assert data["draft"]["framework"] == "Empathy Labeling"
+        assert data["policy_decision"] == "requires_human_approval"
+        assert data["agent_run_id"]
+
+    async def test_agent_run_trace_is_persisted_and_available(self, async_client, db_session):
+        generated = await async_client.post("/api/generate", json={"account_id": 1})
+        run_id = generated.json()["agent_run_id"]
+        response = await async_client.get(f"/api/agent-runs/{run_id}")
+        assert response.status_code == 200
+        run = response.json()["run"]
+        assert run["status"] == "completed"
+        assert [step["node_name"] for step in run["steps"]] == [
+            "triage", "research", "plan", "write", "critic", "policy_gate"
+        ]
+        assert run["proposals"][0]["policy_decision"] == "requires_human_approval"
+        assert await db_session.get(AgentRun, run_id) is not None
 
 
 class TestHitlEndpoints:

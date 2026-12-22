@@ -12,6 +12,7 @@ It is suitable for a college demonstration and local development. Do **not** exp
 - HuggingFace zero-shot NLI signal classification and Groq/LiteLLM-backed recovery-email drafts, with a safe template fallback.
 - Append-only human review decisions: approve, revise, or reject.
 - Explicit Resend delivery endpoint with `disabled` as the default and an idempotency key per draft.
+- LangGraph recovery workflow with persisted run traces, step summaries, and policy-gated action proposals.
 - Docker Compose, frontend build checks, and GitHub Actions for linting, type checking, and tests.
 
 ## Safety model
@@ -32,22 +33,24 @@ flowchart LR
   CRM["HubSpot or manual import"] --> API
   Events["Webhook events"] --> PII["spaCy PII masking"] --> NLI["NLI intent classifier"] --> API
   API <--> DB[("SQLite locally / PostgreSQL in Docker")]
-  API --> Flow["CrewAI Flow\n(analyst → planner → copywriter)"]
+  API --> Graph["LangGraph\n(triage → research → plan → write → critic → policy)"]
   API --> LLM["LiteLLM → Groq\n(template fallback)"]
+  Graph --> Trace["Agent run + steps + action proposal"]
   LLM --> Draft["Pending draft"] --> HITL["Human review"]
   HITL -->|"approved"| Delivery["Explicit delivery call"] --> Resend["Resend API"]
 ```
 
-Webhook processing uses a deterministic CrewAI Flow to coordinate the analyst,
-recovery-planning, and copywriting stages. The Flow only creates a `pending`
-draft; FastAPI owns the persisted Human-in-the-Loop decision and the separate,
-explicit delivery action.
+Webhook processing uses a deterministic LangGraph state machine. It prioritizes
+the signal, gathers only known account context in Phase 1, plans, drafts,
+performs basic claim checks, and records a proposed action. The policy gate can
+only create a `pending` draft; FastAPI owns the persisted Human-in-the-Loop
+decision and the separate, explicit delivery action.
 
 ## Quick start — local development
 
 ### 1. Create a clean Python environment
 
-Use Python 3.12 if available. Do not mix the project's pinned dependencies with globally installed CrewAI or MCP packages.
+Use Python 3.12 if available. Do not mix the project's pinned dependencies with globally installed AI packages.
 
 ```bash
 cd /Users/tishyajha/Developer/projects/RevOps/intelligent-revops-agent
@@ -155,6 +158,7 @@ Copy [`.env.example`](.env.example) to `.env`; never commit `.env`.
 | `EMAIL_DELIVERY_MODE` | Email delivery | `disabled`, `test`, or `live`; defaults to `disabled` |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Resend delivery | Required in `test` or `live` mode |
 | `EMAIL_TEST_RECIPIENTS` | Test email delivery | Comma-separated allow-list |
+| `AUTONOMY_MODE` | Agent behavior label | `recommend`; sending still always requires human approval |
 
 ## Docker / PostgreSQL
 
@@ -172,7 +176,7 @@ The API is then at <http://localhost:8000>. Compose starts PostgreSQL and runs A
 source .venv/bin/activate
 pip check
 ruff check .
-mypy api/ agents/ models/
+mypy api/ models/
 pytest tests/ -v
 
 cd frontend
@@ -192,7 +196,8 @@ GitHub Actions runs the equivalent Python and frontend checks on pushes and pull
 | `api/services/` | Focused account, LLM, HubSpot, email, and signature services |
 | `api/core/` | Settings, database connection, models, and enums |
 | `models/` | PII, NLI, and churn-risk components |
-| `agents/` | Live CrewAI Flow orchestration and versioned prompt templates |
+| `api/agents/` | LangGraph workflow, critic, and policy gate |
+| `agents/prompts/` | Versioned prompt templates used by the LLM service |
 | `frontend/src/` | React UI, API client, components, hooks, and utilities |
 | `alembic/` | Database schema migration history |
 | `tests/` | API and service tests |
@@ -202,5 +207,6 @@ GitHub Actions runs the equivalent Python and frontend checks on pushes and pull
 - Single-organization prototype; add user accounts and role-based access before real deployment.
 - HubSpot sync is intentionally small and manual; add pagination, scheduled syncs, OAuth, and field mapping only when needed.
 - There is no background job queue or webhook retry mechanism yet.
+- Phase 2 adds trusted RAG retrieval (MongoDB Atlas Vector Search is the planned option); it will not replace the operational database.
 - Add an error tracker and a managed PostgreSQL service before hosting for other people.
 - Keep real API keys in a secret manager in production; `.env` is only for local development.

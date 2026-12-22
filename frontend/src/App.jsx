@@ -21,6 +21,7 @@ export default function App() {
   const [draftId, setDraftId] = useState(null);
   const [isDrafting, setIsDrafting] = useState(false);
   const [hitlResult, setHitlResult] = useState(null);
+  const [agentRun, setAgentRun] = useState(null);
   const [backendStatus, setBackendStatus] = useState('checking');
 
   useEffect(() => {
@@ -37,11 +38,14 @@ export default function App() {
     setCurrentDraft(null);
     setDraftId(null);
     setHitlResult(null);
+    setAgentRun(null);
 
     try {
       const response = await api.generateDraft({ account_id: account.id });
       setCurrentDraft(response.draft);
       setDraftId(response.draft_id);
+      const runResponse = await api.getAgentRun(response.agent_run_id);
+      setAgentRun(runResponse.run);
     } catch (error) {
       setHitlResult({
         type: 'danger',
@@ -108,6 +112,7 @@ export default function App() {
               draftId={draftId}
               isDrafting={isDrafting}
               hitlResult={hitlResult}
+              agentRun={agentRun}
               onHitlAction={setHitlResult}
               onGenerateDraft={handleGenerateDraft}
               onDraftUpdated={setCurrentDraft}

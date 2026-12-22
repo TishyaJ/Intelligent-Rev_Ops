@@ -6,6 +6,7 @@ Four tables cover the core workflow:
   Event      — an inbound signal (webhook or scheduled sweep)
   Draft      — an AI-generated email draft, linked to an Event
   HitlDecision — the human's approve / reject / revise response for a Draft
+  AgentRun / AgentStep / ActionProposal — an auditable LangGraph execution trace
 
 All primary keys are auto-incrementing integers (simple, transparent in logs).
 Timestamps default to the database server clock (no timezone issues in SQLite tests).
@@ -137,6 +138,61 @@ class Draft(Base):
 
     def __repr__(self) -> str:
         return f"<Draft id={self.id} signal={self.signal!r} status={self.status!r}>"
+
+
+class AgentRun(Base):
+    """One stateful agent workflow execution, independent of the UI session."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("accounts.id"), nullable=True)
+    event_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("events.id"), nullable=True)
+    trigger: Mapped[str] = mapped_column(String(50), nullable=False)
+    autonomy_mode: Mapped[str] = mapped_column(String(30), nullable=False, default="recommend")
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="running")
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    steps: Mapped[list[AgentStep]] = relationship(
+        "AgentStep", back_populates="run", order_by="AgentStep.id", cascade="all, delete-orphan"
+    )
+    proposals: Mapped[list[ActionProposal]] = relationship(
+        "ActionProposal", back_populates="run", order_by="ActionProposal.id", cascade="all, delete-orphan"
+    )
+
+
+class AgentStep(Base):
+    """A redacted summary of one LangGraph node's input and output."""
+
+    __tablename__ = "agent_steps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[int] = mapped_column(Integer, ForeignKey("agent_runs.id"), nullable=False, index=True)
+    node_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="completed")
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    run: Mapped[AgentRun] = relationship("AgentRun", back_populates="steps")
+
+
+class ActionProposal(Base):
+    """A proposed action; execution is separately gated by human approval."""
+
+    __tablename__ = "action_proposals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[int] = mapped_column(Integer, ForeignKey("agent_runs.id"), nullable=False, index=True)
+    action_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(30), nullable=False)
+    policy_decision: Mapped[str] = mapped_column(String(100), nullable=False)
+    approval_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    payload_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    run: Mapped[AgentRun] = relationship("AgentRun", back_populates="proposals")
 
 
 class HitlDecision(Base):

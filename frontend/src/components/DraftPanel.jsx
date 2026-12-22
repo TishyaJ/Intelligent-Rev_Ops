@@ -8,6 +8,7 @@ export default function DraftPanel({
   draftId,
   isDrafting,
   hitlResult,
+  agentRun,
   onHitlAction,
   onGenerateDraft,
   onDraftUpdated,
@@ -144,6 +145,23 @@ export default function DraftPanel({
           <div style={{ fontWeight: 600, color: 'var(--accent)' }}>Orchestrating AI Recovery Playbook...</div>
           <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
             Applying behavioral psychology framework & Groq Llama-3.1 generation
+          </div>
+        </div>
+      )}
+
+      {agentRun && !isDrafting && (
+        <div className="draft-card" style={{ marginBottom: 12 }}>
+          <div className="draft-card-header">
+            <span className="tag orange">LANGGRAPH RUN #{agentRun.id}</span>
+            <span className="tag green">{agentRun.status}</span>
+          </div>
+          <p style={{ fontSize: 12, color: 'var(--muted)', margin: '10px 0 6px' }}>
+            Policy: {agentRun.proposals?.[0]?.policy_decision || 'loading'} · Email dispatch remains human-approved.
+          </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+            {agentRun.steps?.map((step) => (
+              <span className="tag" key={step.node_name}>{step.node_name}: {step.status}</span>
+            ))}
           </div>
         </div>
       )}

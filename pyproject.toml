@@ -23,10 +23,8 @@ dependencies = [
 
     # LLM routing
     "litellm==1.55.4",
-    # Agent orchestration
-    # CrewAI 0.80 imports pkg_resources, which is provided by setuptools <81.
-    "setuptools>=70,<81",
-    "crewai==0.80.0",
+    # Stateful agent orchestration
+    "langgraph==1.3.6",
     # Local NLP / ML
     "transformers==4.47.1",
     "torch==2.5.1",
@@ -49,7 +47,7 @@ dev = [
 [tool.setuptools.packages.find]
 # The frontend, migrations, test data, and tests are project resources rather
 # than installable Python packages. Backend directories use namespace packages.
-include = ["api*", "agents*", "models*"]
+include = ["api*", "models*"]
 exclude = ["alembic*", "data*", "frontend*", "tests*"]
 namespaces = true
 

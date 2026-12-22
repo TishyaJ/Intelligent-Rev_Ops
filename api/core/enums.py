@@ -40,7 +40,7 @@ class EventStatus(StrEnum):
 
 
 class DecisionOutcome(StrEnum):
-    """The three outcomes an AE can give to a draft (matches CrewAI HITL states)."""
+    """The three outcomes an AE can give to a draft after the policy gate."""
     APPROVED = "approved"
     REJECTED = "rejected"
     NEEDS_REVISION = "needs_revision"

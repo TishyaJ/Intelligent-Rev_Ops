@@ -49,6 +49,8 @@ class Settings(BaseSettings):
 
     # ── Draft generation ───────────────────────────────────────────────────
     draft_max_tokens: int = 500
+    # Agents may recommend actions, but outbound communication always requires HITL.
+    autonomy_mode: str = "recommend"  # observe | recommend | execute_safe
 
     # Load the large NLI model only after it has been downloaded locally.
     enable_huggingface_nli: bool = False

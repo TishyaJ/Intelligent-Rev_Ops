@@ -47,6 +47,8 @@ export const api = {
     }),
 
   listDrafts: (limit = 50) => request(`/api/drafts?limit=${limit}`),
+  listAgentRuns: (limit = 20) => request(`/api/agent-runs?limit=${limit}`),
+  getAgentRun: (runId) => request(`/api/agent-runs/${runId}`),
 
   approveDraft: (draftId, feedback = '', reviewer = 'Account Executive') =>
     request(`/api/drafts/${draftId}/approve`, {

@@ -3,7 +3,7 @@ Webhook Handler — Async Inbound Signal Receiver
 
 Receives events from CRM / product analytics and persists them to the database.
 Each event runs through: local NER anonymization → NLI intent classification →
-CrewAI Flow orchestration → persisted pending draft. Human review and delivery
+LangGraph orchestration → persisted pending draft. Human review and delivery
 remain separate API actions.
 """
 
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.core.config import settings
 from api.core.database import get_db
 from api.core.models import Account, Event
-from api.services.recovery_service import build_pending_draft, run_recovery_flow
+from api.services.recovery_service import run_recovery_workflow
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ def _safe_event_payload(event: WebhookEvent) -> str:
 
 async def _process_event(event_payload: WebhookEvent, event_id: int) -> None:
     """
-    Background task: NER anonymization → NLI → CrewAI Flow → pending draft.
+    Background task: NER anonymization → NLI → LangGraph → pending draft.
 
     Uses a fresh DB session (not the request session, which is already closed).
     """
@@ -99,21 +99,16 @@ async def _process_event(event_payload: WebhookEvent, event_id: int) -> None:
                 risk_score = 0.5
 
             event_record.signal = signal
-            draft_result = await run_recovery_flow(
+            await run_recovery_workflow(
+                session,
+                event=event_record,
                 account_name=event_payload.account_name,
                 signal=signal,
                 risk_score=risk_score,
                 days_since_login=event_payload.days_since_login or 0,
+                trigger="webhook",
+                account_id=account.id if account is not None else None,
             )
-            session.add(
-                build_pending_draft(
-                    event_id=event_record.id,
-                    account_name=event_payload.account_name,
-                    signal=signal,
-                    result=draft_result,
-                )
-            )
-            event_record.status = "completed"
             await session.commit()
         except Exception:
             event_record.status = "failed"
@@ -151,7 +146,7 @@ async def receive_event(
         "status": "accepted",
         "event_id": event_id,
         "message": f"Event '{event.event_type}' for '{event.account_name}' queued.",
-        "pipeline": "NER → NLI → CrewAI Flow → persisted draft → HITL",
+        "pipeline": "NER → NLI → LangGraph → persisted draft → HITL",
     }
 
 
