@@ -19,11 +19,12 @@ from sqlalchemy.orm import selectinload
 
 from api.core.database import get_db
 from api.core.enums import Signal
-from api.core.models import Account, AgentRun, Draft, HitlDecision
+from api.core.models import Account, AgentRun, Draft, HitlDecision, KnowledgeDocument
 from api.services.account_service import account_to_response, upsert_account
 from api.services.email_service import EmailDeliveryError, send_approved_draft
 from api.services.hubspot_client import HubSpotConfigurationError, sync_companies
 from api.services.recovery_service import create_account_draft
+from api.services.retrieval_service import contains_prompt_injection
 
 router = APIRouter()
 
@@ -108,6 +109,7 @@ async def generate_draft(req: GenerateRequest, db: AsyncSession = Depends(get_db
             "model_used": result["draft"]["model_used"],
             "source": result["draft"]["source"],
             "latency_ms": result["draft"]["latency_ms"],
+            "retrieval_sources": result["retrieval_sources"],
         },
     }
 
@@ -147,6 +149,46 @@ async def get_agent_run(run_id: int, db: AsyncSession = Depends(get_db)):
     if run is None:
         raise HTTPException(status_code=404, detail=f"Agent run #{run_id} not found.")
     return {"run": _run_to_response(run, include_trace=True)}
+
+
+class KnowledgeDocumentRequest(BaseModel):
+    """Operator-supplied, non-customer reference material for grounded drafting."""
+
+    title: str = Field(min_length=3, max_length=300)
+    content: str = Field(min_length=20, max_length=20_000)
+    source_url: str | None = Field(default=None, max_length=1000)
+
+
+@router.get("/knowledge/documents")
+async def list_knowledge_documents(db: AsyncSession = Depends(get_db)):
+    """List live RAG sources; raw content stays server-side until retrieval."""
+    result = await db.execute(select(KnowledgeDocument).order_by(KnowledgeDocument.updated_at.desc()))
+    return {"documents": [
+        {
+            "id": document.id,
+            "title": document.title,
+            "source_url": document.source_url,
+            "status": document.status,
+            "created_at": document.created_at.isoformat() if document.created_at else None,
+        }
+        for document in result.scalars()
+    ]}
+
+
+@router.post("/knowledge/documents", status_code=201)
+async def create_knowledge_document(
+    payload: KnowledgeDocumentRequest, db: AsyncSession = Depends(get_db)
+):
+    """Add a curated RAG source after rejecting obvious instruction-override text."""
+    if contains_prompt_injection(payload.content):
+        raise HTTPException(
+            status_code=422,
+            detail="Document contains instruction-like text and cannot be used as trusted context.",
+        )
+    document = KnowledgeDocument(**payload.model_dump())
+    db.add(document)
+    await db.flush()
+    return {"id": document.id, "title": document.title, "status": document.status}
 
 
 # ── HITL (Human-in-the-Loop) Decision endpoints ───────────────────────────────

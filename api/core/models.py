@@ -195,6 +195,26 @@ class ActionProposal(Base):
     run: Mapped[AgentRun] = relationship("AgentRun", back_populates="proposals")
 
 
+class KnowledgeDocument(Base):
+    """A human-curated source that may be retrieved as LLM context.
+
+    Documents are deliberately separate from CRM/event data. They are treated as
+    untrusted text at prompt-construction time, even when an operator adds them.
+    """
+
+    __tablename__ = "knowledge_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="trusted")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now()
+    )
+
+
 class HitlDecision(Base):
     """
     The human Account Executive's decision on a Draft.

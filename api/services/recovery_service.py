@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.agents.recovery_graph import run_recovery_graph
 from api.core.config import settings
 from api.core.models import Account, ActionProposal, AgentRun, AgentStep, Draft, Event
+from api.services.retrieval_service import build_grounded_context, retrieve_trusted_sources
 
 
 def build_pending_draft(
@@ -52,12 +53,17 @@ async def run_recovery_workflow(
     db.add(run)
     await db.flush()
     try:
+        sources = await retrieve_trusted_sources(
+            db, query=f"{signal} {account_name} recovery", limit=3
+        )
         result = await run_recovery_graph(
             account_name=account_name,
             signal=signal,
             risk_score=risk_score,
             days_since_login=days_since_login,
             autonomy_mode=settings.autonomy_mode,
+            grounded_context=build_grounded_context(sources),
+            retrieval_sources=[source.to_response() for source in sources],
         )
         for step in result["steps"]:
             db.add(AgentStep(run_id=run.id, **step))

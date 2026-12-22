@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api';
 import AccountTable from './components/AccountTable';
 import DraftPanel from './components/DraftPanel';
+import KnowledgePanel from './components/KnowledgePanel';
 import { useAccounts } from './hooks/useAccounts';
 
 export default function App() {
@@ -104,9 +105,16 @@ export default function App() {
             >
               Human Review
             </button>
+            <button
+              className={`panel-tab ${currentTab === 'knowledge' ? 'active' : ''}`}
+              onClick={() => setCurrentTab('knowledge')}
+              type="button"
+            >
+              Knowledge Base
+            </button>
           </div>
           <div className="panel-content">
-            <DraftPanel
+            {currentTab === 'knowledge' ? <KnowledgePanel /> : <DraftPanel
               selectedAccount={selectedAccount}
               currentDraft={currentDraft}
               draftId={draftId}
@@ -116,7 +124,7 @@ export default function App() {
               onHitlAction={setHitlResult}
               onGenerateDraft={handleGenerateDraft}
               onDraftUpdated={setCurrentDraft}
-            />
+            />}
           </div>
         </aside>
       </div>

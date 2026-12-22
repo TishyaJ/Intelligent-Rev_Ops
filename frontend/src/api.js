@@ -50,6 +50,13 @@ export const api = {
   listAgentRuns: (limit = 20) => request(`/api/agent-runs?limit=${limit}`),
   getAgentRun: (runId) => request(`/api/agent-runs/${runId}`),
 
+  // Curated RAG knowledge base
+  listKnowledgeDocuments: () => request('/api/knowledge/documents'),
+  createKnowledgeDocument: (document) => request('/api/knowledge/documents', {
+    method: 'POST',
+    body: JSON.stringify(document),
+  }),
+
   approveDraft: (draftId, feedback = '', reviewer = 'Account Executive') =>
     request(`/api/drafts/${draftId}/approve`, {
       method: 'POST',

@@ -21,6 +21,8 @@ class RecoveryState(TypedDict):
     risk_score: float
     days_since_login: int
     autonomy_mode: str
+    grounded_context: str
+    retrieval_sources: list[dict[str, str | int | None]]
     priority: str
     research_summary: str
     plan_summary: str
@@ -43,9 +45,10 @@ async def triage(state: RecoveryState) -> dict[str, Any]:
 
 
 async def research(state: RecoveryState) -> dict[str, Any]:
+    sources = state.get("retrieval_sources", [])
     summary = (
         f"Account context: signal={state['signal']}, inactive_days={state['days_since_login']}. "
-        "No external sources were used in Phase 1."
+        f"Retrieved {len(sources)} trusted knowledge source(s)."
     )
     return {"research_summary": summary, "steps": _step(state, "research", summary)}
 
@@ -62,6 +65,7 @@ async def write(state: RecoveryState) -> dict[str, Any]:
         state["signal"],
         state["risk_score"],
         state["days_since_login"],
+        state["grounded_context"],
     )
     return {"draft": draft, "steps": _step(state, "write", f"Generated draft using {draft['model_used']}.")}
 

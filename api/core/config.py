@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # A missing key is safe: draft generation falls back to a local template.
     groq_api_key: str = ""
     draft_model: str = "groq/llama-3.1-8b-instant"
+    llm_provider: str = "groq"  # groq | ollama
+    ollama_model: str = "ollama/llama3.2:3b"
 
     # ── HubSpot ───────────────────────────────────────────────────────────
     hubspot_client_secret: str = ""    # Used to verify webhook HMAC signatures

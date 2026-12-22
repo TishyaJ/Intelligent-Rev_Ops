@@ -166,6 +166,22 @@ export default function DraftPanel({
         </div>
       )}
 
+      {currentDraft?.retrieval_sources?.length > 0 && (
+        <div className="draft-card" style={{ marginBottom: 12 }}>
+          <div className="draft-card-header">
+            <span className="tag green">GROUNDED SOURCES</span>
+          </div>
+          {currentDraft.retrieval_sources.map((source) => (
+            <p key={source.document_id} style={{ fontSize: 12, margin: '8px 0' }}>
+              {source.source_url ? (
+                <a href={source.source_url} target="_blank" rel="noreferrer">{source.title}</a>
+              ) : source.title}
+              <span style={{ color: 'var(--muted)' }}> · relevance {source.score}</span>
+            </p>
+          ))}
+        </div>
+      )}
+
       {/* Generated Draft Panel */}
       {currentDraft && !isDrafting && (
         <div className="draft-box">

@@ -10,9 +10,8 @@ Design principles:
   template-rendered response so the API never returns an empty draft.
 - Every call is logged with: model used, latency, estimated token count.
 
-The current project deliberately uses one configured Groq model. Adding another
-provider belongs in a separate, tested integration rather than an implicit
-fallback path.
+Groq is the hosted default. An Ollama model can be selected for local-only
+generation without an API key.
 """
 
 import logging
@@ -108,6 +107,7 @@ def generate_draft(
     signal: str,
     risk_score: float = 0.5,
     days_inactive: int = 0,
+    grounded_context: str = "",
 ) -> dict:
     """
     Generate a recovery email draft for an account.
@@ -133,25 +133,30 @@ def generate_draft(
     start_ms = time.monotonic()
 
     # ── Try LLM call ──────────────────────────────────────────────────────────
-    has_valid_key = bool(
+    has_valid_groq_key = bool(
         settings.groq_api_key
         and not settings.groq_api_key.startswith("test-")
         and settings.groq_api_key not in ("", "your_groq_api_key_here", "dummy", "none")
     )
 
-    if has_valid_key:
+    use_ollama = settings.llm_provider == "ollama"
+    model_name = settings.ollama_model if use_ollama else settings.draft_model
+    if has_valid_groq_key or use_ollama:
         try:
             import os
 
             import litellm
 
-            # LiteLLM reads the provider key from the environment.
-            os.environ["GROQ_API_KEY"] = settings.groq_api_key
+            if has_valid_groq_key:
+                # LiteLLM reads the provider key from the environment.
+                os.environ["GROQ_API_KEY"] = settings.groq_api_key
 
             prompt = _load_prompt(signal_enum, account_name, risk_score, days_inactive)
+            if grounded_context:
+                prompt = f"{prompt}\n\n{grounded_context}"
 
             response = litellm.completion(
-                model=settings.draft_model,
+                model=model_name,
                 messages=[{"role": "user", "content": prompt}],
                 max_tokens=settings.draft_max_tokens,
                 temperature=0.7,
@@ -165,7 +170,7 @@ def generate_draft(
                 "Draft generated: account=%s signal=%s model=%s latency_ms=%s",
                 account_name,
                 signal,
-                settings.draft_model,
+                model_name,
                 latency_ms,
             )
 
@@ -173,7 +178,7 @@ def generate_draft(
                 "subject": subject or f"Following up on {account_name}",
                 "body": body,
                 "framework": framework,
-                "model_used": settings.draft_model,
+                "model_used": model_name,
                 "prompt_version": "v1",
                 "latency_ms": latency_ms,
                 "source": "llm",
@@ -182,7 +187,7 @@ def generate_draft(
         except Exception as exc:
             logger.warning(
                 "LLM call failed for model=%s (falling back to template): %s",
-                settings.draft_model,
+                model_name,
                 str(exc),
             )
 

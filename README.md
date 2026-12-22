@@ -13,6 +13,7 @@ It is suitable for a college demonstration and local development. Do **not** exp
 - Append-only human review decisions: approve, revise, or reject.
 - Explicit Resend delivery endpoint with `disabled` as the default and an idempotency key per draft.
 - LangGraph recovery workflow with persisted run traces, step summaries, and policy-gated action proposals.
+- Dynamic, curated knowledge sources with retrieval citations and instruction-override filtering before LLM prompting.
 - Docker Compose, frontend build checks, and GitHub Actions for linting, type checking, and tests.
 
 ## Safety model
@@ -33,6 +34,7 @@ flowchart LR
   CRM["HubSpot or manual import"] --> API
   Events["Webhook events"] --> PII["spaCy PII masking"] --> NLI["NLI intent classifier"] --> API
   API <--> DB[("SQLite locally / PostgreSQL in Docker")]
+  KB["Curated knowledge base"] --> Retrieve["Trusted retrieval + injection filter"] --> Graph
   API --> Graph["LangGraph\n(triage → research → plan → write → critic → policy)"]
   API --> LLM["LiteLLM → Groq\n(template fallback)"]
   Graph --> Trace["Agent run + steps + action proposal"]
@@ -45,6 +47,19 @@ the signal, gathers only known account context in Phase 1, plans, drafts,
 performs basic claim checks, and records a proposed action. The policy gate can
 only create a `pending` draft; FastAPI owns the persisted Human-in-the-Loop
 decision and the separate, explicit delivery action.
+
+## LLM choices and keys
+
+No LLM key is required for installation, tests, or the fallback demo. For a
+live draft, choose one provider in `.env`:
+
+- **Groq (hosted):** set `GROQ_API_KEY` and leave `LLM_PROVIDER=groq`.
+- **Ollama (local, no API key):** install Ollama, run `ollama pull llama3.2:3b`,
+  start `ollama serve`, then set `LLM_PROVIDER=ollama`.
+
+Do not paste keys into chat or commit them. MongoDB Atlas is not required in
+this phase: the knowledge base runs on the application database for local use.
+Atlas Vector Search is the next scale-up option for semantic retrieval.
 
 ## Quick start — local development
 
@@ -152,6 +167,7 @@ Copy [`.env.example`](.env.example) to `.env`; never commit `.env`.
 |---|---|---|
 | `DATABASE_URL` | Database | PostgreSQL default; use SQLite URL for Docker-free local work |
 | `GROQ_API_KEY` | LLM drafts | A template fallback is used if unavailable |
+| `LLM_PROVIDER`, `OLLAMA_MODEL` | LLM selection | `groq`; switch to local Ollama without a key |
 | `ALLOWED_ORIGINS` | Browser access | `http://localhost:5173` |
 | `HUBSPOT_ACCESS_TOKEN` | HubSpot company sync | Optional |
 | `HUBSPOT_CLIENT_SECRET` | Signed HubSpot webhooks | Optional |
