@@ -184,7 +184,20 @@ Once Docker Desktop is installed and running:
 docker compose up --build
 ```
 
-The API is then at <http://localhost:8000>. Compose starts PostgreSQL and runs Alembic migrations before starting Uvicorn. Docker is optional for the local SQLite walkthrough above.
+If another local project already uses ports `8000` or `5432`, run RevOps next
+to it without stopping either project:
+
+```bash
+APP_HOST_PORT=8001 POSTGRES_HOST_PORT=5433 docker compose up --build
+```
+
+For a host-run API connecting to that Docker database, use
+`DATABASE_URL=postgresql+asyncpg://revops:revops@localhost:5433/revops`.
+
+The API is then at <http://localhost:8000> by default, or the configured
+`APP_HOST_PORT` (for example <http://localhost:8001>). Compose starts PostgreSQL
+and runs Alembic migrations before starting Uvicorn. Docker is optional for the
+local SQLite walkthrough above.
 
 ## Quality checks
 
